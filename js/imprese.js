@@ -2,7 +2,7 @@
    Scheda impresa — la maschera "Imprese" di Access.
    Ricerca per nome, codice fiscale, partita IVA o codice CEIV,
    poi testata e sottoschede: Anagrafica, Cantieri, Persone,
-   Attività.
+   Consulente, Attività.
 
    Sui cantieri la distinzione richiesta dall'ufficio:
      · verde    = l'impresa è la prima impresa del cantiere
@@ -15,6 +15,7 @@ import { collegaDoppioClickMail } from './eml.js';
 import { cronologiaCassaHtml } from './cassa-storico.js';
 import { COD_CANTIERE } from './lookups.js';
 import { pannelloHtml as pannelloDatiUfficiali, aggancia as agganciaDatiUfficiali } from './dati-ufficiali.js';
+import { tabConsulenteHtml, altreImpreseHtml, campiCambiati, chiaveConsulente } from './consulenti-impresa.js';
 
 let scheda = null;          // ultimo JSON caricato
 let schedaTab = 'anagrafica';
@@ -264,6 +265,18 @@ export async function apriScheda(impresaId, tab = 'anagrafica') {
     scheda.ceiv_lista_al = cfg?.valore || null;
   } catch { scheda.cassa_storico = []; scheda.ceiv_lista_al = null; }
 
+  /* il consulente (23/11/2026): letto dall'Osservatorio della Cassa e scritto
+     dal database; qui si legge e, a mano, si aggiunge o si corregge. Se la
+     lettura fallisce si dice, non si scrive «nessun consulente». */
+  scheda.consulenti = []; scheda.consulenti_errore = null;
+  try {
+    const { data: cons, error: errCons } = await sb.from('imprese_consulenti')
+      .select('id, attuale, visto_dal, visto_ultima, visto_fino, fonte, nota, consulente:consulenti(id, ragione_sociale, tipo, email, telefono, cellulare, fax)')
+      .eq('impresa_id', impresaId);
+    if (errCons) scheda.consulenti_errore = errCons.message;
+    else scheda.consulenti = cons || [];
+  } catch (e) { scheda.consulenti_errore = e?.message || 'errore di rete'; }
+
   /* gli RLS comunicati dall'impresa (anagrafe CCPL 3/3/2022):
      compaiono fra le persone, accanto a dipendenti e nomine */
   try {
@@ -348,6 +361,7 @@ function disegnaScheda() {
       <button class="tab-btn" data-tab="anagrafica">Anagrafica</button>
       <button class="tab-btn" data-tab="cantieri">Cantieri e visite <span class="cnt">${cantieri + n('visite')}</span></button>
       <button class="tab-btn" data-tab="persone">Persone <span class="cnt">${personeDistinte(scheda)}</span></button>
+      <button class="tab-btn" data-tab="consulente">Consulente <span class="cnt">${(scheda.consulenti || []).filter((r) => r.attuale).length}</span></button>
       <button class="tab-btn" data-tab="attivita">Attività <span class="cnt">${n('richieste') + n('protocolli')}</span></button>
     </div>
 
@@ -368,6 +382,12 @@ function disegnaTab() {
   if (schedaTab === 'cantieri') host.innerHTML = tabCantieri();
   else if (schedaTab === 'persone') host.innerHTML = tabPersone();
   else if (schedaTab === 'attivita') host.innerHTML = tabAttivita();
+  else if (schedaTab === 'consulente') {
+    host.innerHTML = scheda.consulenti_errore
+      ? `<p class="empty">Non sono riuscito a leggere i consulenti di questa impresa: ${esc(scheda.consulenti_errore)}</p>`
+      : tabConsulenteHtml(scheda.consulenti);
+    if (!scheda.consulenti_errore) agganciaConsulente();
+  }
   else { host.innerHTML = tabAnagrafica(); agganciaAnagrafica(); }
 
   /* controllo manuale sui siti camerali (ufficiocamerale.it e
@@ -1180,6 +1200,106 @@ function sezioneVisite() {
         </table>
       </div>` : '<p class="empty">Nessuna visita registrata.</p>'}
     </div>`;
+}
+
+/* ── CONSULENTE (23/11/2026) ──────────────────────────────────
+   I pulsanti della linguetta. Il disegno è in consulenti-impresa.js (puro, con
+   i suoi test); qui solo i colloqui col database. Si salvano soltanto i campi
+   cambiati; lo studio già in anagrafica si riconosce da nome ed e-mail. */
+function agganciaConsulente() {
+  const host = $('#imp-tab-host'); if (!host) return;
+  const impresaId = scheda.impresa.impresa_id;
+  const ricarica = () => apriScheda(impresaId, 'consulente');
+  const MSG_DOPPIO = 'Esiste già uno studio con questo nome e questa e-mail: cercalo fra le altre imprese o cambia uno dei due.';
+  collegaDoppioClickMail(host);
+
+  /* recapiti del consulente attuale: valgono per tutte le imprese che segue */
+  host.querySelectorAll('[data-cons-salva]').forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.dataset.consSalva);
+    const riga = (scheda.consulenti || []).find((r) => r.consulente?.id === id);
+    const nuovi = {};
+    b.closest('[data-cons]').querySelectorAll('[data-cons-campo]').forEach((el) => { nuovi[el.dataset.consCampo] = el.value; });
+    const cambiati = campiCambiati(riga?.consulente, nuovi);
+    if (!Object.keys(cambiati).length) return toast('Nessuna modifica da salvare.', '');
+    if ('ragione_sociale' in cambiati && !cambiati.ragione_sociale) return toast('La ragione sociale non può restare vuota.', 'err');
+    attendi(b, true);
+    const { error } = await sb.from('consulenti').update(cambiati).eq('id', id);
+    attendi(b, false);
+    if (error) return toast(error.code === '23505' ? MSG_DOPPIO : 'Non salvato: ' + error.message, 'err');
+    toast('Recapiti salvati. Valgono per tutte le imprese di questo consulente.', 'ok');
+    ricarica();
+  }));
+
+  /* le altre imprese dello stesso consulente */
+  host.querySelectorAll('[data-cons-altre]').forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.dataset.consAltre);
+    const dest = host.querySelector(`[data-cons-altre-host="${id}"]`);
+    dest.innerHTML = '<p class="hint">Caricamento…</p>';
+    const { data, error } = await sb.from('imprese_consulenti')
+      .select('impresa_id, attuale, imprese(impresa_nome)').eq('consulente_id', id);
+    if (error) { dest.innerHTML = `<p class="hint">Non sono riuscito a leggere l'elenco: ${esc(error.message)}</p>`; return; }
+    dest.innerHTML = altreImpreseHtml(data, impresaId);
+    dest.querySelectorAll('[data-imp-apri]').forEach((a) => a.addEventListener('click', (e) => {
+      e.preventDefault();
+      apriScheda(a.dataset.impApri, 'consulente');
+    }));
+  }));
+
+  /* toglie una riga scritta per errore */
+  host.querySelectorAll('[data-cons-del]').forEach((b) => b.addEventListener('click', async () => {
+    const riga = (scheda.consulenti || []).find((r) => String(r.id) === b.dataset.consDel);
+    if (!confirm(`Togliere «${riga?.consulente?.ragione_sociale || 'questo consulente'}» dalla scheda dell'impresa? Lo studio resta in anagrafica per le altre imprese.`)) return;
+    const { error } = await sb.from('imprese_consulenti').delete().eq('id', Number(b.dataset.consDel));
+    if (error) return toast('Non tolto: ' + error.message, 'err');
+    toast('Consulente tolto dalla scheda.', 'ok');
+    ricarica();
+  }));
+
+  /* aggiunge o cambia il consulente: lo studio già in anagrafica si riusa */
+  $('#cons-n-aggiungi')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const v = (k) => ($('#cons-n-' + k)?.value || '').trim();
+    const nome = v('nome');
+    if (!nome) return toast('Scrivi la ragione sociale del consulente.', 'err');
+    const email = v('email') || null;
+    attendi(btn, true);
+    let consId = null;
+    try {
+      /* candidati: stessa e-mail oppure stesso nome (senza distinguere maiuscole);
+         poi si confronta con la stessa chiave dell'indice del database */
+      const filtro = email ? sb.from('consulenti').select('id, ragione_sociale, email').eq('elimina', 0).ilike('email', email)
+        : sb.from('consulenti').select('id, ragione_sociale, email').eq('elimina', 0).ilike('ragione_sociale', nome);
+      const { data: cand, error: errC } = await filtro;
+      if (errC) throw errC;
+      const k = chiaveConsulente(nome, email);
+      consId = (cand || []).find((c) => chiaveConsulente(c.ragione_sociale, c.email) === k)?.id ?? null;
+      if (consId == null) {
+        const { data: nuovo, error: errN } = await sb.from('consulenti').insert({
+          ragione_sociale: nome, tipo: v('tipo') || null, email,
+          telefono: v('telefono') || null, cellulare: v('cellulare') || null, fax: v('fax') || null,
+          fonte: 'manuale', updated_by: state.email,
+        }).select('id').single();
+        if (errN) throw errN;
+        consId = nuovo.id;
+      }
+      if ((scheda.consulenti || []).some((r) => r.attuale && r.consulente?.id === consId)) {
+        attendi(btn, false);
+        return toast('È già il consulente attuale di questa impresa.', '');
+      }
+      const oggi = new Date().toISOString().slice(0, 10);
+      const { error: errL } = await sb.from('imprese_consulenti').insert({
+        impresa_id: impresaId, consulente_id: consId, attuale: true, visto_dal: oggi,
+        fonte: 'manuale', updated_by: state.email,
+      });
+      if (errL) throw errL;
+    } catch (err) {
+      attendi(btn, false);
+      return toast(err?.code === '23505' ? MSG_DOPPIO : 'Non salvato: ' + (err?.message || err), 'err');
+    }
+    attendi(btn, false);
+    toast('Consulente registrato.', 'ok');
+    ricarica();
+  });
 }
 
 /* ── PERSONE ──────────────────────────────────────────────── */
