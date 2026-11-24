@@ -9,11 +9,16 @@ do $$
 declare
   a text; b text; c text; r jsonb; t0 timestamptz; n int; v_stato_b text;
 begin
-  -- A: attiva, con una sola riga di lista → la lista nuova la dà Sospesa
+  -- A: attiva, con una sola riga di lista → la lista nuova la dà Sospesa.
+  -- (24/11/2026) Deve avere UN SOLO periodo nello storico, e si sceglie in ordine fisso:
+  -- senza questo la scelta cadeva a caso e, dopo la lista CEIV del 20/11, ha pescato
+  -- un'impresa già con due periodi (il test contava 3 invece di 2: giro del 23/11 fallito).
   select s.impresa_id into a
     from imprese_cassa_storico s join imprese i on i.impresa_id = s.impresa_id
    where s.attuale and s.fonte = 'lista' and s.stato = 'Attiva' and i.stato_cassa = 'Attiva'
+     and (select count(*) from imprese_cassa_storico x where x.impresa_id = s.impresa_id) = 1
      and (select count(*) from ceiv_lista l where l.cf = i.impresa_id or l.piva = i.impresa_id) = 1
+   order by s.impresa_id
    limit 1;
   if a is null then raise exception 'nessuna impresa Attiva su cui provare'; end if;
   update ceiv_lista l set stato = 'Sospesa' where l.cf = a or l.piva = a;
@@ -39,7 +44,7 @@ begin
 
   -- A: due periodi, il vecchio chiuso e il nuovo attuale; anagrafica allineata
   select count(*) into n from imprese_cassa_storico where impresa_id = a;
-  if n <> 2 then raise exception 'A: attesi 2 periodi, trovati %', n; end if;
+  if n <> 2 then raise exception 'A: attesi 2 periodi, trovati % (impresa %)', n, a; end if;
   if not exists (select 1 from imprese_cassa_storico where impresa_id = a and attuale and stato = 'Sospesa' and visto_dal = '2099-01-31') then
     raise exception 'A: manca il periodo Sospesa attuale'; end if;
   if not exists (select 1 from imprese_cassa_storico where impresa_id = a and not attuale and stato = 'Attiva') then

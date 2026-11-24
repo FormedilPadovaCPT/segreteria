@@ -100,16 +100,23 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"role":"authenticated","email":"cptpd@did.formedilpadova.it","sub":"00000000-0000-0000-0000-000000000003"}', true);
 do $$
 declare v_g bigint := current_setting('t39.g')::bigint; v_i2 bigint := current_setting('t39.i2')::bigint; v_corso bigint := current_setting('t39.corso')::bigint;
-        d date; f public.s_corsi_firme_presenza; e_id bigint; u_id bigint; u2_id bigint; pr public.s_corsi_presenze; n int;
+        d date; f public.s_corsi_firme_presenza; e_id bigint; u_id bigint; u2_id bigint; u3_id bigint; pr public.s_corsi_presenze; n int;
 begin
   select data into d from public.s_corsi_giornate where id = v_g;
   insert into public.s_corsi_firme_presenza (corso_id, giornata_id, iscritto_id, nominativo, tipo, turno, ora_server, fuori_orario)
   values (v_corso, v_g, v_i2, 'BIANCHI LUCA', 'entrata', 1, (d + time '08:31') at time zone 'Europe/Rome', false) returning id into e_id;
   insert into public.s_corsi_firme_presenza (corso_id, giornata_id, iscritto_id, nominativo, tipo, turno, ora_server, fuori_orario)
   values (v_corso, v_g, v_i2, 'BIANCHI LUCA', 'uscita', 1, (d + time '13:29') at time zone 'Europe/Rome', false) returning id into u_id;
-  /* una seconda uscita, arrivata dopo: resta ricevuta */
+  /* (24/11/2026) dal 18/11 una sola entrata e una sola uscita per turno
+     (2026_11_18_presenza_gia_firmata.sql): una seconda uscita, arrivata dopo, nasce
+     respinta «già firmata» dall'automatismo, a qualunque ora. Prima restava ricevuta
+     e il giro del 23/11 è fallito qui. */
   insert into public.s_corsi_firme_presenza (corso_id, giornata_id, iscritto_id, nominativo, tipo, turno, ora_server, fuori_orario)
   values (v_corso, v_g, v_i2, 'BIANCHI LUCA', 'uscita', 1, (d + time '13:33') at time zone 'Europe/Rome', false) returning id into u2_id;
+  assert (select stato from public.s_corsi_firme_presenza where id = u2_id) = 'respinta'
+     and (select confermata_da from public.s_corsi_firme_presenza where id = u2_id) = 'automatico (doppione)'
+     and (select note from public.s_corsi_firme_presenza where id = u2_id) like '%già firmata alle%',
+     'la seconda uscita nasce respinta già firmata: ' || (select coalesce(stato || ' / ' || note, 'null') from public.s_corsi_firme_presenza where id = u2_id);
 
   f := public.pres_conferma(e_id, 'confermata', null);
   assert f.stato = 'confermata' and f.confermata_da = 'cptpd@did.formedilpadova.it' and f.confermata_il is not null, 'confermata da chi e quando';
@@ -132,7 +139,11 @@ begin
   assert pr.uscita1 is null and pr.ore = 0 and pr.ingresso1 = time '08:31', 'il rifiuto toglie la sua colonna e lascia l''altra';
   assert f.note = 'uscito prima, firma di un collega', 'la parola del rifiuto resta';
 
-  /* per allievo: conferma la ricevuta in orario (u2) e salta ciò che è già confermato o respinto */
+  /* dopo il rifiuto del tutor la firma nuova entra ricevuta; per allievo si conferma solo quella
+     e si salta ciò che è già confermato o respinto */
+  insert into public.s_corsi_firme_presenza (corso_id, giornata_id, iscritto_id, nominativo, tipo, turno, ora_server, fuori_orario)
+  values (v_corso, v_g, v_i2, 'BIANCHI LUCA', 'uscita', 1, (d + time '13:33') at time zone 'Europe/Rome', false) returning id into u3_id;
+  assert (select stato from public.s_corsi_firme_presenza where id = u3_id) = 'ricevuta', 'dopo il rifiuto la firma nuova nasce ricevuta';
   n := public.pres_conferma_allievo(v_i2, v_g);
   assert n = 1, 'una firma confermata per allievo, trovate ' || n;
   select * into pr from public.s_corsi_presenze where iscritto_id = v_i2 and giornata_id = v_g;
