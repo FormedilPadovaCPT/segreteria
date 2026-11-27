@@ -209,6 +209,14 @@ function pillCassa(stato, grande) {
   const testo = grande ? 'C.E.I.V. ' + s.toLowerCase() : s.toLowerCase();
   return ` <span class="pill ${COLORE_CASSA[s.toLowerCase()] || 'pill-off'}" style="font-size:10px" title="Stato nella lista della Cassa Edile: ${esc(s)}${iscr ? ' (conta come iscritta)' : ' (non conta come iscritta)'}">${esc(testo)}</span>`;
 }
+/* (27/11/2026, chiesto dall'utente) nella scheda lo stato è un riquadro come gli
+   altri, subito dopo il logo, col colore dello stato */
+function chipCassa(stato) {
+  const s = String(stato || '').trim();
+  if (!s) return '';
+  const iscr = iscrittaCassa(s);
+  return `<span class="chip chip-cassa ${COLORE_CASSA[s.toLowerCase()] || 'pill-off'}" title="Stato nella lista della Cassa Edile: ${esc(s)}${iscr ? ' (conta come iscritta)' : ' (non conta come iscritta)'}"><b>${esc(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())}</b><span>Stato C.E.I.V.</span></span>`;
+}
 
 /* ══════════════ SCHEDA ══════════════ */
 export async function apriScheda(impresaId, tab = 'anagrafica') {
@@ -354,6 +362,7 @@ function disegnaScheda() {
                <img src="img/ceiv.jpg" alt="CEIV"></span>` : ''}
         ${i.ance ? `<span class="chip chip-logo" title="Associata ANCE Padova">
                <img src="img/ance.png" alt="ANCE Padova"></span>` : ''}
+        ${chipCassa(i.stato_cassa)}
         ${/* il riquadro «C.E.I.V. Cassa Edile» ripeteva il logo: resta solo per le altre casse */
           i.cassa_edile && !/c\.?\s*e\.?\s*i\.?\s*v/i.test(i.cassa_edile) ? `<span class="chip chip-ce"><b>${esc(i.cassa_edile)}</b><span>Cassa Edile</span></span>` : ''}
         ${i.cod_ceiv ? `<span class="chip chip-ceiv"><b>${esc(i.cod_ceiv)}</b><span>Cod. CEIV</span></span>` : ''}
@@ -362,7 +371,6 @@ function disegnaScheda() {
         ${i.piva && i.piva !== i.impresa_id ? `<span class="chip"><b>${esc(i.piva)}</b><span>Partita IVA</span></span>` : ''}
         ${/* (27/11/2026, chiesto dall'utente) il comune apre la sede su Google Maps */
           i.comune ? `<a class="chip chip-mappa" href="${esc(linkMappa(i))}" target="_blank" rel="noopener" data-aiuto="Apre Google Maps sull’indirizzo della sede in una scheda nuova."><b>${esc(i.comune)}${i.prov ? ' (' + esc(i.prov) + ')' : ''}</b><span>Comune · 📍 mappa</span></a>` : ''}
-        ${/* (13/10/2026) qui c'era «stato», che è la NAZIONE (ITALIA): ora lo stato nella lista della Cassa */ pillCassa(i.stato_cassa, true)}
         ${i.cessata_il ? `<span class="pill" style="background:#c0392b;color:#fff" title="Cessata nel Registro Imprese${i.cessata_fonte ? ' — fonte: ' + esc(i.cessata_fonte) : ''}. Non è lo stato in Cassa Edile.">CESSATA dal ${esc(dataIt(i.cessata_il))}</span>` : ''}
       </div>
     </div>

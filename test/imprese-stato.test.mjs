@@ -16,7 +16,11 @@ test('la ricerca mostra lo stato in Cassa e la cessazione dalla stessa RPC', () 
 
 test('attiva o sospesa contano come iscritte (regola del 01/10/2026); un colore per stato (27/11/2026)', () => {
   const corpo = imp.slice(imp.indexOf('const COLORE_CASSA'), imp.indexOf('/* ══════════════ SCHEDA'));
-  const { pillCassa, iscrittaCassa } = new Function('esc', corpo + '\nreturn { pillCassa, iscrittaCassa }')((s) => String(s));
+  const { pillCassa, iscrittaCassa, chipCassa } = new Function('esc', corpo + '\nreturn { pillCassa, iscrittaCassa, chipCassa }')((s) => String(s));
+  assert.match(chipCassa('Sospesa'), /class="chip chip-cassa pill-cassa-sospesa".*<b>Sospesa<\/b><span>Stato C\.E\.I\.V\.<\/span>/, 'nella scheda un riquadro come gli altri');
+  assert.match(chipCassa('ATTIVA'), /pill-cassa-attiva.*<b>Attiva<\/b>/);
+  assert.equal(chipCassa(''), '');
+  assert.match(imp, /<img src="img\/ance\.png" alt="ANCE Padova"><\/span>` : ''\}\s*\$\{chipCassa\(i\.stato_cassa\)\}/, 'il riquadro dello stato sta subito dopo i loghi');
   assert.match(pillCassa('Attiva'), /pill-cassa-attiva/, 'attiva verde');
   assert.match(pillCassa('Sospesa'), /pill-cassa-sospesa/, 'sospesa gialla');
   assert.match(pillCassa('Cessata'), /pill-cassa-cessata/, 'cessata rossa');

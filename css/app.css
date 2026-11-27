@@ -416,6 +416,10 @@ tr.pq-nuova td{animation:cs-lampo 4s ease-out 1}
 .chip-ceiv b{color:var(--ceiv)}
 .chip-socrate b{color:var(--arancio)}
 .chip-ce b{color:var(--prima)}
+.chip.chip-cassa.pill-cassa-attiva{background:#e3f2d0;border-color:#c3df9c;color:#3f6d12}
+.chip.chip-cassa.pill-cassa-sospesa{background:#fdf0bf;border-color:#ecd37a;color:#7a5600}
+.chip.chip-cassa.pill-cassa-cessata{background:#f9dcd8;border-color:#eab0a8;color:#a3261b}
+.chip.chip-cassa b,.chip.chip-cassa span{color:inherit}
 a.chip-mappa{text-decoration:none;color:inherit;cursor:pointer}
 a.chip-mappa:hover{border-color:var(--arancio)}
 a.chip-mappa:hover b{color:var(--arancio)}
