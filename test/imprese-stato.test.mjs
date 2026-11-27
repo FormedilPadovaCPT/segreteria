@@ -30,6 +30,15 @@ test('attiva o sospesa contano come iscritte (regola del 01/10/2026); un colore 
   assert.match(imp, /i\.cassa_edile && !\/c\\\.\?\\s\*e/, 'il riquadro «C.E.I.V. Cassa Edile» non si ripete accanto al logo');
 });
 
+test('il comune della scheda apre la sede su Google Maps (27/11/2026)', () => {
+  const corpo = imp.slice(imp.indexOf('const linkMappa'), imp.indexOf('const iscrittaCassa'));
+  const linkMappa = new Function(corpo + '\nreturn linkMappa')();
+  assert.equal(linkMappa({ indirizzo: 'VIA ANGELI 47', cap: '45100', comune: 'ROVIGO', prov: 'RO' }),
+    'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('VIA ANGELI 47, 45100 ROVIGO (RO)'));
+  assert.equal(linkMappa({ comune: 'PADOVA' }), 'https://www.google.com/maps/search/?api=1&query=PADOVA', 'senza indirizzo, almeno il comune');
+  assert.match(imp, /class="chip chip-mappa" href="\$\{esc\(linkMappa\(i\)\)\}" target="_blank" rel="noopener"/);
+});
+
 test('il selettore delle imprese toglie le cessate nel Registro Imprese, non quelle in Cassa', () => {
   assert.match(ra, /filter\(\(r\) => !cessataOggi\(r\)\)/);
   const corpo = ra.slice(ra.indexOf('export function cessataOggi'), ra.indexOf('/* La riga completa'));

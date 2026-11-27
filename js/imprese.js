@@ -198,6 +198,9 @@ async function eseguiRicerca(testo) {
 /* (27/11/2026, chiesto dall'utente) un colore per stato: attiva verde, sospesa
    gialla, cessata rossa; non iscritta resta grigia */
 const COLORE_CASSA = { attiva: 'pill-cassa-attiva', sospesa: 'pill-cassa-sospesa', cessata: 'pill-cassa-cessata' };
+/* la sede su Google Maps: indirizzo, CAP, comune e provincia della scheda */
+const linkMappa = (i) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(
+  [i.indirizzo, [i.cap, i.comune].filter(Boolean).join(' ') + (i.prov ? ` (${i.prov})` : '')].map((x) => String(x || '').trim()).filter(Boolean).join(', '));
 const iscrittaCassa = (stato) => /^(attiva|sospesa)$/i.test(String(stato || '').trim());
 function pillCassa(stato, grande) {
   const s = String(stato || '').trim();
@@ -357,7 +360,8 @@ function disegnaScheda() {
         ${i.cod_socrate ? `<span class="chip chip-socrate"><b>${esc(i.cod_socrate)}</b><span>Cod. Socrate</span></span>` : ''}
         <span class="chip"><b>${esc(i.impresa_id)}</b><span>Codice fiscale</span></span>
         ${i.piva && i.piva !== i.impresa_id ? `<span class="chip"><b>${esc(i.piva)}</b><span>Partita IVA</span></span>` : ''}
-        ${i.comune ? `<span class="chip"><b>${esc(i.comune)}${i.prov ? ' (' + esc(i.prov) + ')' : ''}</b><span>Comune</span></span>` : ''}
+        ${/* (27/11/2026, chiesto dall'utente) il comune apre la sede su Google Maps */
+          i.comune ? `<a class="chip chip-mappa" href="${esc(linkMappa(i))}" target="_blank" rel="noopener" data-aiuto="Apre Google Maps sull’indirizzo della sede in una scheda nuova."><b>${esc(i.comune)}${i.prov ? ' (' + esc(i.prov) + ')' : ''}</b><span>Comune · 📍 mappa</span></a>` : ''}
         ${/* (13/10/2026) qui c'era «stato», che è la NAZIONE (ITALIA): ora lo stato nella lista della Cassa */ pillCassa(i.stato_cassa, true)}
         ${i.cessata_il ? `<span class="pill" style="background:#c0392b;color:#fff" title="Cessata nel Registro Imprese${i.cessata_fonte ? ' — fonte: ' + esc(i.cessata_fonte) : ''}. Non è lo stato in Cassa Edile.">CESSATA dal ${esc(dataIt(i.cessata_il))}</span>` : ''}
       </div>

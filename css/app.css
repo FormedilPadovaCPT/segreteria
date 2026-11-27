@@ -416,6 +416,9 @@ tr.pq-nuova td{animation:cs-lampo 4s ease-out 1}
 .chip-ceiv b{color:var(--ceiv)}
 .chip-socrate b{color:var(--arancio)}
 .chip-ce b{color:var(--prima)}
+a.chip-mappa{text-decoration:none;color:inherit;cursor:pointer}
+a.chip-mappa:hover{border-color:var(--arancio)}
+a.chip-mappa:hover b{color:var(--arancio)}
 
 .tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:2px solid var(--bordo);margin-bottom:16px}
 .tab-btn{background:none;border:0;border-bottom:3px solid transparent;padding:10px 15px;font-size:14px;
