@@ -56,9 +56,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4'
 // Il perche' e' scritto in quel file: la stringa base64 del logo si e'
 // gia' troncata una volta nel passaggio di distribuzione.
 // @ts-ignore modulo JS condiviso con la webapp, senza tipi
-import { componiEml, firmaHtml, oggettoUfficio, testoInHtml } from './firma.js'
+import { componiEml, firmaHtml, oggettoUfficio, testoInHtml, FESTE_UFFICIO, inFesteUfficio } from './firma.js'
 // @ts-ignore modulo JS condiviso con la webapp, senza tipi
 import { caricaLogo } from './firma-logo.js'
+// la fascia delle feste (27/11/2026): si scarica dal sito come il logo
+// @ts-ignore modulo JS puro, senza tipi
+import { caricaFascia, fasciaHtml } from './fascia-feste.js'
 // il timbro di protocollo in HTML da posta: stesso disegno del cartaceo
 // @ts-ignore modulo JS puro, senza tipi
 import { timbroHtml, timbroTesto, testoQrTimbro, nomeFileEml, FONT_MAIL } from './timbro-mail.js'
@@ -155,7 +158,17 @@ function adessoRoma(): string {
 /* ── il piede: la firma dell'ufficio, la stessa delle bozze dell'app
       (fino al 03/09/2026 era una copia in testo del piede della maschera
       Access, senza logo) ── */
-const PIEDE = `<div style="height:10px;line-height:10px;font-size:0;">&nbsp;</div>\n${firmaHtml()}`
+/* (27/11/2026) una funzione e non più una costante: la firma cambia nel periodo delle
+   feste, e una costante calcolata all'avvio resterebbe ferma finché l'istanza vive */
+const piede = () => `<div style="height:10px;line-height:10px;font-size:0;">&nbsp;</div>\n${firmaHtml()}`
+
+/* Veste delle feste (27/11/2026, scelta dell'utente): nelle mail verso fuori la fascia
+   in testa, sopra il timbro, e la riga d'augurio prima dei saluti. Periodo e testi in
+   FESTE_UFFICIO (firma.js); fuori periodo niente. */
+const testaFeste = () => inFesteUfficio() ? fasciaHtml(FESTE_UFFICIO.fascia) : ''
+const rigaFesteHtml = () => inFesteUfficio()
+  ? `<p style="font-family:${FONT_MAIL};font-size:14px;color:#000;line-height:1.6;margin:12px 0 0">${esc(FESTE_UFFICIO.riga)}</p>`
+  : ''
 
 /* Il testo scritto dalla segreteria, in HTML che Outlook rende com'è stato
    scritto: paragrafi, a capo, elenchi («- », «1. »), **grassetto**.
@@ -170,6 +183,7 @@ function htmlAvviso(p: Record<string, unknown>, messaggio: string): string {
   const chi = (p.persona as string) || (p.impresa_nome as string) || ''
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:22px;background:#fff">
+${testaFeste()}
 <p style="font-family:${FONT_MAIL};font-size:14px;color:#000;line-height:1.6;margin:0">
   Gent.le ${esc(chi)},<br>buongiorno,
 </p>
@@ -179,8 +193,9 @@ function htmlAvviso(p: Record<string, unknown>, messaggio: string): string {
   <b>n° Prot. ${esc(codiceDi(p))} del ${dataIt(p.data_prot as string)}</b>.
 </p>
 ${messaggio ? `<div style="margin:12px 0 0">${testoLettera(messaggio)}</div>` : ''}
+${rigaFesteHtml()}
 <p style="font-family:${FONT_MAIL};font-size:14px;color:#000;margin:4px 0 0">Distinti saluti.</p>
-${PIEDE}
+${piede()}
 </body></html>`
 }
 
@@ -220,7 +235,7 @@ function htmlInoltra(p: Record<string, unknown>, messaggio: string, allegatoNomi
       <div style="background:#f7f8fa;padding:10px 14px 0;margin:0 0 16px">${testoInHtml(String(p.note), { font: FONT_MAIL, colore: '#333', interlinea: '1.6' })}</div>` : ''}
     ${allegatoNomi.length ? `<p style="font-size:13px;color:#6b7280;margin:0 0 8px">In allegato: <b>${allegatoNomi.map(esc).join('</b>, <b>')}</b></p>` : ''}
     ${p.drive_url ? `<p style="font-size:13px;margin:0 0 8px"><a href="${esc(p.drive_url)}" style="color:#e7500f">Apri il documento nell'archivio</a></p>` : ''}
-    ${PIEDE}
+    ${piede()}
   </td></tr>
 </table></td></tr></table></body></html>`
 }
@@ -247,13 +262,15 @@ function htmlProtocollato(p: Record<string, unknown>, messaggio: string, saluto?
      QR e la griglia — vedi timbro-mail.js */
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:22px;background:#fff">
+${testaFeste()}
 <div style="margin:0 0 20px">${timbroHtml(p, { qrSrc: `cid:${QR_CID}` })}</div>
 <p style="font-family:${FONT_MAIL};font-size:14px;color:#000;line-height:1.6;margin:0">
   ${esc(aperturaDi(p, saluto)).replace(/\n/g, '<br>')}
 </p>
 ${messaggio ? `<div style="margin:12px 0 0">${testoLettera(messaggio)}</div>` : ''}
+${rigaFesteHtml()}
 ${chiusuraScritta(messaggio) ? '' : `<p style="font-family:${FONT_MAIL};font-size:14px;color:#000;margin:4px 0 0">Cordialmente.</p>`}
-${PIEDE}
+${piede()}
 </body></html>`
 }
 /* la stessa lettera in righe, per la parte text/plain */
@@ -263,6 +280,7 @@ function testoProtocollato(p: Record<string, unknown>, messaggio: string, saluto
     '',
     aperturaDi(p, saluto),
     messaggio ? '\n' + messaggio : '',
+    ...(inFesteUfficio() ? ['', FESTE_UFFICIO.riga] : []),
     ...(chiusuraScritta(messaggio) ? [] : ['', 'Cordialmente.']),
   ].join('\n')
 }
@@ -377,6 +395,20 @@ serve(async (req) => {
       console.error('send-protocollo: logo non caricato —', logo.motivo)
       html = html.replace(/<img[^>]*cid:logo-formedil-padova@segreteria[^>]*>/g, '')
     }
+    /* la fascia delle feste (27/11/2026): c'è nell'HTML solo nel periodo e solo per
+       «protocollato» e «avviso»; si scarica e si controlla come il logo, e se non è
+       quella giusta si toglie il blocco intero */
+    const FASCIA = FESTE_UFFICIO.fascia
+    let fasciaByte: Uint8Array | null = null
+    if (html.includes(`cid:${FASCIA.cid}`)) {
+      const f = await caricaFascia(FASCIA)
+      if (f.ok) fasciaByte = f.byte
+      else {
+        console.error('send-protocollo: fascia delle feste non caricata —', f.motivo)
+        html = html.replace(fasciaHtml(FASCIA), '')
+      }
+    }
+    const inlineFeste = fasciaByte ? [{ cid: FASCIA.cid, mime: 'image/jpeg', nome: 'buone-feste.jpg', byte: fasciaByte }] : []
 
     const da = bozza ? MITTENTE_UFFICIALE : MITTENTE
     /* «email del …» nell'oggetto e' l'ora della bozza: chi la invia dopo
@@ -395,9 +427,9 @@ serve(async (req) => {
       corpo: quale === 'protocollato' ? testoProtocollato(p, messaggio || '', saluto) : '',
       html,
       allegati,
-      inline: quale === 'protocollato'
+      inline: (quale === 'protocollato'
         ? [{ cid: QR_CID, mime: 'image/gif', nome: 'qr-protocollo.gif', byte: qrGif(testoQrTimbro(p)) }]
-        : [],
+        : []).concat(inlineFeste),
       unsent: bozza,
     })
 

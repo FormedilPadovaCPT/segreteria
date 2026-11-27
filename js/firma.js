@@ -59,6 +59,42 @@ export const FIRMA_DATI = {
   privacy: 'Ai sensi del Regolamento (UE) 2016/679 (GDPR) relativo alla protezione delle persone fisiche con riguardo al trattamento dei dati personali, la presente e-mail è destinata unicamente alle persone sopra indicate e le informazioni in essa contenute sono da considerarsi strettamente riservate. Se avete ricevuto questo messaggio per errore, siete pregati di rispedirlo al mittente, distruggendo qualunque copia in Vostro possesso, grazie.',
 };
 
+/* ── LA VESTE DELLE FESTE (27/11/2026, scelta dell'utente: proposta C con la riga 2,
+      fascia sopra il timbro, riquadro della chiusura prima degli orari) ──
+   Nel periodo:
+     - in OGNI mail con la firma dell'ufficio, subito prima di «Orari uff.», il riquadro
+       con la chiusura dell'ufficio (firmaHtml e firmaTesto);
+     - nelle mail del protocollo verso fuori (send-protocollo, «protocollato» e «avviso»)
+       anche la fascia «Buone Feste» in testa, sopra il timbro, e la riga d'augurio prima
+       dei saluti: le mette send-protocollo, che scarica la fascia come il logo.
+   Fuori dal periodo tutto torna com'era da solo. Il giorno si legge sull'ora di Roma.
+   Proposte e grafiche: 5_MEDIA/PUBBLICAZIONI/2026_11_Natale-mail-ufficio/.
+   ⚠️ L'ufficio lavora dal lunedì al giovedì: chiuso dal 24/12 al 07/01 compresi
+   vuol dire che si riapre LUNEDÌ 11 gennaio, non venerdì 8. */
+export const FESTE_UFFICIO = {
+  dal: '2026-11-27',
+  al: '2027-01-07',
+  chiusura: "L'ufficio resta chiuso per le festività dal 24 dicembre 2026 al 7 gennaio 2027 compresi e riapre lunedì 11 gennaio.",
+  riga: "Con l'occasione, l'Area Sicurezza e Salute di FORMEDIL PADOVA augura a Voi e ai Vostri cari un sereno Natale e un felice anno nuovo.",
+  /* la fascia: file nel sito (img/natale-2026-ufficio.jpg), scaricato e controllato con lo SHA-256 */
+  fascia: {
+    url: 'https://formedilpadovacpt.github.io/segreteria/img/natale-2026-ufficio.jpg',
+    sha256: 'ceb1ac616dd12f9255709482c5ad2f0a23fc469e9fe492789ee300b21c11c521',
+    cid: 'natale-ufficio@segreteria',
+    larghezza: 552,
+    altezza: 100,
+    alt: "Buone Feste dall'Area Sicurezza e Salute di FORMEDIL PADOVA",
+  },
+};
+
+export function giornoRoma(d = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+export function inFesteUfficio(d = new Date(), f = FESTE_UFFICIO) {
+  const g = giornoRoma(d);
+  return g >= f.dal && g <= f.al;
+}
+
 /* ── la firma in righe: la versione text/plain, e quella che i moduli
       accodano al corpo (vedi eml.js) ── */
 export const FIRMA_SEGRETERIA = `${FIRMA_DATI.nome}
@@ -81,6 +117,14 @@ __________________________________________________________________________
 
 ${FIRMA_DATI.privacy}`;
 
+/* La firma in righe che va nel messaggio: nel periodo delle feste con la riga della
+   chiusura prima degli orari. FIRMA_SEGRETERIA resta fissa, perché senzaFirma la cerca
+   così com'è nei corpi che i moduli hanno già accodato. */
+export function firmaTesto(d = new Date()) {
+  if (!inFesteUfficio(d)) return FIRMA_SEGRETERIA;
+  return FIRMA_SEGRETERIA.replace(`\n\nOrari uff. `, `\n\n${FESTE_UFFICIO.chiusura}\n\nOrari uff. `);
+}
+
 const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -96,9 +140,18 @@ const CHIARO = '#8A9099';
    Dal 23/09/2026 gli indirizzi e-mail e il sito sono in carattere
    normale, non più in grassetto (chiesto dall'utente): restano
    arancioni, ed è il colore a dire che sono collegamenti. */
-export function firmaHtml() {
+export function firmaHtml(quando = new Date()) {
   const d = FIRMA_DATI;
   const cella = (extra = '') => `font-family:${FONT};${extra}`;
+  /* il riquadro della chiusura per le feste, prima degli orari (27/11/2026) */
+  const chiusura = inFesteUfficio(quando) ? `
+<tr>
+<td width="552" style="width:552px;padding:16px 0 0 0;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="552" style="width:552px;border-collapse:collapse;">
+<tr><td width="552" bgcolor="#F4F5F7" style="width:552px;background-color:#F4F5F7;border-left:4px solid ${ARANCIO};padding:10px 14px;${cella(`font-size:13px;line-height:19px;mso-line-height-rule:exactly;color:${SCURO};`)}">${esc(FESTE_UFFICIO.chiusura).replace('dal 24 dicembre 2026 al 7 gennaio 2027 compresi', '<b>$&</b>')}</td></tr>
+</table>
+</td>
+</tr>` : '';
   const righeOrari = d.orari.map(([g, o], i) => `
 <tr>
 <td width="14" valign="top" style="width:14px;padding:${i ? 3 : 0}px 0 0 0;${cella(`font-size:12px;line-height:17px;mso-line-height-rule:exactly;color:${ARANCIO};`)}">&rsaquo;</td>
@@ -127,7 +180,7 @@ export function firmaHtml() {
 </tr>
 </table>
 </td>
-</tr>
+</tr>${chiusura}
 <tr>
 <td width="552" style="width:552px;padding:16px 0 0 0;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="552" style="width:552px;border-collapse:collapse;">
@@ -407,7 +460,7 @@ export function senzaFirma(corpo) {
        allegati…                                                       */
 export function componiEml({ from = '', replyTo = '', to = '', cc = [], oggetto = '', corpo = '', html = '', allegati = [], inline = [], firma = true, unsent = true }) {
   const testo = senzaFirma(corpo);
-  const plain = firma ? `${testo}\n\n${FIRMA_SEGRETERIA}` : testo;
+  const plain = firma ? `${testo}\n\n${firmaTesto()}` : testo;
   const pagina = html || paginaHtml(corpoInHtml(testo), { firma });
   const conLogo = pagina.includes(`cid:${LOGO_FIRMA_CID}`);
   const immaginiInline = (inline || []).filter((i) => i && i.cid && i.byte && pagina.includes(`cid:${i.cid}`));
