@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nonUsateNelPeriodo, nonUsatePerGiorno, etichettaNonUsataGiorno, righeNonUsata } from '../js/presenze-doc.js';
+import { nonUsateNelPeriodo, rigaNonUsata } from '../js/presenze-doc.js';
 
 const senzaCommenti = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const presenze = senzaCommenti(readFileSync(new URL('../js/presenze.js', import.meta.url), 'utf8'));
@@ -27,17 +27,18 @@ test('entrano solo le approvate non usate che toccano il periodo', () => {
   assert.deepEqual(nonUsateNelPeriodo(null, '2026-11-01', '2026-11-30'), []);
 });
 
-test('la riga del giorno e il riquadro dicono «non usata», le date e il visto', () => {
-  assert.equal(etichettaNonUsataGiorno(n45), 'NON USATA — richiesta n° 45: permesso per visita medica dalle 09:00 alle 10:00');
-  assert.match(etichettaNonUsataGiorno({ ...n45, tipo: 'permesso_rsu', etichetta: 'Permesso sindacale RSU (mandato, riunioni RSU, incontri chiesti dalla RSU)', ora_dalle: null }),
-    /richiesta n° 45: permesso sindacale RSU$/);
-  const per = nonUsatePerGiorno([n45, { ...n45, id: 48, data_inizio: '2026-10-30', data_fine: '2026-11-02', ora_dalle: null }], 2026, 11);
-  assert.deepEqual(Object.keys(per).map(Number), [1, 2, 26]);
-  const [titolo, dettaglio, motivo] = righeNonUsata(n45);
-  assert.equal(titolo, 'Richiesta n° 45 — Permesso per visita medica');
-  assert.equal(dettaglio, 'il 26/11/2026 dalle 09:00 alle 10:00, 1 ora · approvata il 18/11/2026 · segnata NON USATA il 27/11/2026');
-  assert.equal(motivo, 'Motivo: arrivato al lavoro in orario');
-  assert.equal(righeNonUsata({ ...n45, non_usata_motivo: null })[2], null);
+test('la riga della sezione dice data, ore, orario, visto e motivo', () => {
+  assert.deepEqual(rigaNonUsata(n45), {
+    data: '2026-11-26', ore_min: 60, quando: 'dalle 09:00 alle 10:00',
+    visto: 'approvata il 18/11/2026, segnata non usata il 27/11/2026',
+    motivo: 'Motivo: arrivato al lavoro in orario', gruppo: 'Permesso per visita medica',
+  });
+  const lunga = rigaNonUsata({ ...n45, tipo: 'permesso_rsu', etichetta: 'Permesso sindacale RSU (mandato, riunioni RSU, incontri chiesti dalla RSU)',
+    data_inizio: '2026-11-02', data_fine: '2026-11-03', ora_dalle: null, ore: null, non_usata_motivo: null });
+  assert.equal(lunga.gruppo, 'Permesso sindacale RSU');
+  assert.equal(lunga.quando, 'fino al 03/11/2026');
+  assert.equal(lunga.ore_min, null);
+  assert.equal(lunga.motivo, null);
 });
 
 test('foglio del mese e prospetto leggono le non usate, e la lettura fallita ferma il foglio', () => {
@@ -48,8 +49,9 @@ test('foglio del mese e prospetto leggono le non usate, e la lettura fallita fer
   assert.equal((presenze.match(/Richieste approvate e non usate/g) || []).length, 2, 'nelle due mail ad Amministrazione');
 });
 
-test('nel PDF: una riga sul giorno e il riquadro, nel foglio e nel prospetto', () => {
-  assert.match(doc, /\.\.\.\(nuGiorno\[g\] \|\| \[\]\)\.map\(\(r\) => \(\{ nonUsata: r \}\)\)/);
-  assert.match(doc, /etichettaNonUsataGiorno\(nu\)/);
-  assert.equal((doc.match(/sezioneNonUsate\(c, nonUsate\);/g) || []).length, 2);
+test('nel PDF: sezione dopo i movimenti, nel foglio e nel prospetto, e niente righe in più nella griglia', () => {
+  assert.match(doc, /paginaMovimenti\(c, `\$\{MESI\[mese - 1\]\.toUpperCase\(\)\} \$\{anno\} — \$\{dipendente\}`, extra, 'TOTALE MOVIMENTI DEL MESE'\);\s*sezioneNonUsate\(c, /);
+  assert.match(doc, /'TOTALE MOVIMENTI DEL PERIODO'\);\s*sezioneNonUsate\(c, /);
+  assert.equal((doc.match(/sezioneNonUsate\(c, `/g) || []).length, 2);
+  assert.ok(!/nonUsata: r|NON USATA —/.test(doc), 'la griglia del giorno non ha la riga «NON USATA»');
 });
