@@ -14,14 +14,20 @@ test('la ricerca mostra lo stato in Cassa e la cessazione dalla stessa RPC', () 
   assert.doesNotMatch(imp, /cessate\.set\(/, 'niente più lettura a parte senza controllo dell’errore');
 });
 
-test('attiva o sospesa contano come iscritte (regola del 01/10/2026)', () => {
-  const corpo = imp.slice(imp.indexOf('function pillCassa'), imp.indexOf('/* ══════════════ SCHEDA'));
-  const pillCassa = new Function('esc', corpo + '\nreturn pillCassa')((s) => String(s));
-  assert.match(pillCassa('Sospesa'), /pill-prima/);
+test('attiva o sospesa contano come iscritte (regola del 01/10/2026); un colore per stato (27/11/2026)', () => {
+  const corpo = imp.slice(imp.indexOf('const COLORE_CASSA'), imp.indexOf('/* ══════════════ SCHEDA'));
+  const { pillCassa, iscrittaCassa } = new Function('esc', corpo + '\nreturn { pillCassa, iscrittaCassa }')((s) => String(s));
+  assert.match(pillCassa('Attiva'), /pill-cassa-attiva/, 'attiva verde');
+  assert.match(pillCassa('Sospesa'), /pill-cassa-sospesa/, 'sospesa gialla');
+  assert.match(pillCassa('Cessata'), /pill-cassa-cessata/, 'cessata rossa');
+  assert.match(pillCassa('Non iscritta'), /pill-off/);
+  assert.match(pillCassa('Sospesa'), /\(conta come iscritta\)/);
   assert.match(pillCassa('Attiva', true), /C\.E\.I\.V\. attiva/);
-  assert.match(pillCassa('Cessata'), /pill-off/);
   assert.equal(pillCassa(''), '');
-  assert.match(imp, /\/\^\(attiva\|sospesa\)\$\/i\.test\(String\(i\.stato_cassa/, 'il logo della scheda è acceso anche per le sospese');
+  assert.ok(iscrittaCassa('Sospesa') && iscrittaCassa('attiva') && !iscrittaCassa('Cessata') && !iscrittaCassa(''));
+  assert.match(imp, /iscrittaCassa\(i\.stato_cassa\)\s*\? `<span class="chip chip-logo"/, 'il logo C.E.I.V. solo se iscritta, sospese comprese');
+  assert.doesNotMatch(imp, /logo-spento/, 'niente più logo spento per chi non è iscritta');
+  assert.match(imp, /i\.cassa_edile && !\/c\\\.\?\\s\*e/, 'il riquadro «C.E.I.V. Cassa Edile» non si ripete accanto al logo');
 });
 
 test('il selettore delle imprese toglie le cessate nel Registro Imprese, non quelle in Cassa', () => {

@@ -195,12 +195,16 @@ async function eseguiRicerca(testo) {
 
 /* (13/10/2026) lo stato nella lista della Cassa Edile, accanto al codice: attiva o sospesa
    = iscritta (regola del 01/10/2026); cessata o non iscritta = non iscritta */
+/* (27/11/2026, chiesto dall'utente) un colore per stato: attiva verde, sospesa
+   gialla, cessata rossa; non iscritta resta grigia */
+const COLORE_CASSA = { attiva: 'pill-cassa-attiva', sospesa: 'pill-cassa-sospesa', cessata: 'pill-cassa-cessata' };
+const iscrittaCassa = (stato) => /^(attiva|sospesa)$/i.test(String(stato || '').trim());
 function pillCassa(stato, grande) {
   const s = String(stato || '').trim();
   if (!s) return '';
-  const iscr = /^(attiva|sospesa)$/i.test(s);
+  const iscr = iscrittaCassa(s);
   const testo = grande ? 'C.E.I.V. ' + s.toLowerCase() : s.toLowerCase();
-  return ` <span class="pill ${iscr ? 'pill-prima' : 'pill-off'}" style="font-size:10px" title="Stato nella lista della Cassa Edile: ${esc(s)}${iscr ? ' (conta come iscritta)' : ' (non conta come iscritta)'}">${esc(testo)}</span>`;
+  return ` <span class="pill ${COLORE_CASSA[s.toLowerCase()] || 'pill-off'}" style="font-size:10px" title="Stato nella lista della Cassa Edile: ${esc(s)}${iscr ? ' (conta come iscritta)' : ' (non conta come iscritta)'}">${esc(testo)}</span>`;
 }
 
 /* ══════════════ SCHEDA ══════════════ */
@@ -341,12 +345,14 @@ function disegnaScheda() {
       ${i.ragione_sociale2 && i.ragione_sociale2 !== i.impresa_nome
         ? `<p style="color:var(--testo-soft);font-size:13px;margin:0 0 10px">${esc(i.ragione_sociale2)}</p>` : ''}
       <div class="imp-chips">
-        ${i.cod_ceiv || /ceiv/i.test(i.cassa_edile || '')
-          ? `<span class="chip chip-logo" title="CEIV — ${esc(i.stato_cassa || 'stato non noto')}">
-               <img src="img/ceiv.jpg" alt="CEIV" class="${/^(attiva|sospesa)$/i.test(String(i.stato_cassa || '').trim()) ? '' : 'logo-spento'}"></span>` : ''}
+        ${/* (27/11/2026) i loghi solo se l'impresa è iscritta: C.E.I.V. attiva o sospesa, ANCE associata */
+          iscrittaCassa(i.stato_cassa)
+          ? `<span class="chip chip-logo" title="C.E.I.V. — iscritta, ${esc(String(i.stato_cassa).toLowerCase())}">
+               <img src="img/ceiv.jpg" alt="CEIV"></span>` : ''}
         ${i.ance ? `<span class="chip chip-logo" title="Associata ANCE Padova">
                <img src="img/ance.png" alt="ANCE Padova"></span>` : ''}
-        ${i.cassa_edile ? `<span class="chip chip-ce"><b>${esc(i.cassa_edile)}</b><span>Cassa Edile</span></span>` : ''}
+        ${/* il riquadro «C.E.I.V. Cassa Edile» ripeteva il logo: resta solo per le altre casse */
+          i.cassa_edile && !/c\.?\s*e\.?\s*i\.?\s*v/i.test(i.cassa_edile) ? `<span class="chip chip-ce"><b>${esc(i.cassa_edile)}</b><span>Cassa Edile</span></span>` : ''}
         ${i.cod_ceiv ? `<span class="chip chip-ceiv"><b>${esc(i.cod_ceiv)}</b><span>Cod. CEIV</span></span>` : ''}
         ${i.cod_socrate ? `<span class="chip chip-socrate"><b>${esc(i.cod_socrate)}</b><span>Cod. Socrate</span></span>` : ''}
         <span class="chip"><b>${esc(i.impresa_id)}</b><span>Codice fiscale</span></span>

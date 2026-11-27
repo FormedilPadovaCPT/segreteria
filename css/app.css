@@ -438,6 +438,10 @@ tr.riga-ceiv{border-left:4px solid var(--ceiv);background:var(--ceiv-bg)}
 .pill-succ{background:var(--succ-bg);color:var(--succ)}
 .pill-ceiv{background:var(--ceiv-bg);color:var(--ceiv)}
 .pill-off{background:var(--grigio-chiaro);color:var(--testo-soft)}
+/* stato nella lista della Cassa Edile (27/11/2026): attiva verde, sospesa gialla, cessata rossa */
+.pill-cassa-attiva{background:#e3f2d0;color:#3f6d12}
+.pill-cassa-sospesa{background:#fdf0bf;color:#7a5600}
+.pill-cassa-cessata{background:#f9dcd8;color:#a3261b}
 .ricerca-imp{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
 .ricerca-imp input{flex:1;min-width:260px}
 .sez{background:#fff;border:1px solid var(--bordo);border-radius:var(--radius);padding:16px;margin-bottom:16px}
