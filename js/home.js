@@ -384,6 +384,7 @@ export async function render() {
         if (visti.has(nome.toLowerCase())) continue;
         visti.add(nome.toLowerCase());
         for (const req of docReq || []) {
+          if (req.facoltativo) continue;   // (27/11/2026) tutela legale: non la chiede il contratto, non è un problema del cruscotto
           const st = statoRequisito(t, req, docTecTutti || []);
           if (['scaduto', 'scade', 'senzadata'].includes(st.classe)) docProblemi.push({ nome, req: req.breve || req.descrizione, ...st });
           else if (st.classe === 'mancante') { docMancanti++; docMancantiTec.add(t.tecnico_cognome || nome); }

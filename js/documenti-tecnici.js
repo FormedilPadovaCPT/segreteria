@@ -58,7 +58,8 @@ export function statoRequisito(tec, req, docs) {
   }
   const suoi = docs.filter((d) => d.requisito_id === req.id &&
     (tec.tecnico_id ? d.tecnico_id === tec.tecnico_id : d.cf === tec.cf));
-  if (!suoi.length) return { classe: 'mancante', testo: 'mancante' };
+  /* (27/11/2026) facoltativo (tutela legale): senza documenti la casella resta «—», non «mancante» */
+  if (!suoi.length) return req.facoltativo ? { classe: 'na', testo: '—', facoltativo: true } : { classe: 'mancante', testo: 'mancante' };
   if ((req.verifiche_soglia || req.affiancamento_giorni_soglia) && tec.tecnico_id) {
     suoi.push(...verificheAss.filter((v) => v.tecnico_id === tec.tecnico_id));
   }
@@ -234,7 +235,7 @@ export async function render() {
 
   const righe = righeGriglia();
   const testata = requisiti.map((r) =>
-    `<th class="dt-th" title="${esc(r.descrizione)}${spiegaRequisito(r) ? ': ' + esc(spiegaRequisito(r)) : ''}${r.fonte ? ' — ' + esc(r.fonte) : ''}${r.note ? ' — ' + esc(r.note) : ''}">${esc(r.breve || r.descrizione)}</th>`).join('');
+    `<th class="dt-th" title="${esc(r.descrizione)}${r.facoltativo ? ' (facoltativa: «—» se non consegnata, non entra negli avvisi)' : ''}${spiegaRequisito(r) ? ': ' + esc(spiegaRequisito(r)) : ''}${r.fonte ? ' — ' + esc(r.fonte) : ''}${r.note ? ' — ' + esc(r.note) : ''}">${esc(r.breve || r.descrizione)}</th>`).join('');
 
   const corpo = righe.map((t) => {
     const celle = requisiti.map((r) => {
@@ -275,7 +276,8 @@ export async function render() {
     <p class="hint" style="margin-top:10px">
       Clic su una casella per vedere e registrare i documenti; clic sul nome per il quadro
       del tecnico e la bozza di avviso. Le tre polizze vanno consegnate entro 10 giorni
-      dalla firma del contratto (art. 5).
+      dalla firma del contratto (art. 5). La tutela legale è facoltativa: si registra se il
+      tecnico la consegna, e senza documento la casella resta «—».
     </p>`;
 
   $('#dt-storici').addEventListener('change', (e) => { mostraStorici = e.target.checked; render(); });
@@ -564,7 +566,8 @@ function apriTecnico(chiave) {
   const stati = requisiti
     .map((r) => ({ req: r, s: statoCella(t, r) }))
     .filter((x) => x.s.classe !== 'na');
-  const daAvvisare = stati.filter((x) => ['scade', 'scaduto', 'mancante', 'senzadata'].includes(x.s.classe));
+  /* (27/11/2026) un documento facoltativo non entra nell'avviso: il contratto non lo chiede */
+  const daAvvisare = stati.filter((x) => !x.req.facoltativo && ['scade', 'scaduto', 'mancante', 'senzadata'].includes(x.s.classe));
 
   const righe = stati.map((x) => `
     <div class="dt-quadro-riga">

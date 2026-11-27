@@ -388,3 +388,21 @@ test('la riga «da confermare» non tocca un requisito in regola', () => {
   const s = statoConOre(COORD, r, '2026-11-19', [{ data_inizio: '2015-01-31' }]);
   assert.notEqual(s.da_confermare, true);
 });
+
+// Requisito facoltativo (27/11/2026): la tutela legale non la chiede il contratto.
+const TUTELA = { codice: 'polizza_tutela_legale', rinnovo: 'scadenza', durata_mesi: 12, preavviso_giorni: 60, facoltativo: true };
+test('facoltativo senza documenti: non è «mancante», la casella resta «—»', () => {
+  const s = statoScadenza(TUTELA, [], '2026-11-27');
+  assert.equal(s.classe, 'na');
+  assert.equal(testoScadenza(s), '—');
+  assert.equal(statoScadenza({ ...TUTELA, facoltativo: false }, [], '2026-11-27').classe, 'mancante', 'senza il segno resta come prima');
+});
+test('facoltativo consegnato: se ne segue la scadenza come per le altre polizze', () => {
+  assert.equal(statoScadenza(TUTELA, [{ data_inizio: '2026-01-31', data_fine: '2027-01-31' }], '2026-11-27').classe, 'ok');
+  assert.equal(statoScadenza(TUTELA, [{ data_inizio: '2026-01-31', data_fine: '2027-01-31' }], '2026-12-15').classe, 'scade');
+  assert.equal(statoScadenza(TUTELA, [{ data_inizio: '2024-01-30', data_fine: '2025-01-30' }], '2026-11-27').classe, 'scaduto');
+});
+test('tutela legale: la spiegazione dice che è facoltativa', async () => {
+  const { spiegaRequisito } = await import('../js/doc-tecnici-ore.js');
+  assert.match(spiegaRequisito(TUTELA), /^Facoltativa/);
+});
