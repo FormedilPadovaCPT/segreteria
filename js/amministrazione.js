@@ -131,7 +131,8 @@ export async function render() {
      pagina un avviso grande che apre il mandato più vecchio ancora da firmare */
   const primo = daVedere[daVedere.length - 1];
   const ferie = fe || [];
-  const ferieDaVedere = ferie.filter((r) => !r.amm_visto_il);
+  /* approvata ma NON USATA (27/11/2026): resta in elenco con l'etichetta, ma non chiede la presa visione */
+  const ferieDaVedere = ferie.filter((r) => !r.amm_visto_il && !r.non_usata_il);
   const primaFerie = ferieDaVedere[ferieDaVedere.length - 1];
   host.innerHTML = `
     ${amm && primo ? `<div class="mp-firma-box">
@@ -183,10 +184,10 @@ function tabellaFerie(righe) {
   return `<div class="table-wrap"><table class="tbl" style="min-width:0">
     <thead><tr><th>N°</th><th>Dipendente</th><th>Tipo</th><th>Periodo</th><th>Ore</th><th>Nulla osta</th><th>Presa visione</th></tr></thead>
     <tbody>${righe.map((r) => `<tr data-fe="${r.id}" style="cursor:pointer">
-      <td><strong>${r.id}</strong></td><td>${esc(r.dipendente)}</td><td>${esc(TIPO_FERIE[r.tipo] || r.tipo)}</td>
+      <td><strong>${r.id}</strong></td><td>${esc(r.dipendente)}</td><td>${esc(TIPO_FERIE[r.tipo] || r.tipo)}${r.non_usata_il ? ` ${pill('dt-scaduto', 'non usata')}` : ''}</td>
       <td>${esc(periodoFerie(r))}</td><td>${r.ore ?? '—'}</td>
       <td>${r.data_autorizzazione ? dataIt(r.data_autorizzazione) : ''}${r.aut_modalita === 'cartacea' ? ' ✍️ carta' : ''}</td>
-      <td>${r.amm_visto_il ? pill('dt-ok', dataIt(String(r.amm_visto_il).slice(0, 10))) : pill('dt-senzadata', 'da vedere')}</td></tr>`).join('')
+      <td>${r.amm_visto_il ? pill('dt-ok', dataIt(String(r.amm_visto_il).slice(0, 10))) : r.non_usata_il ? '<span class="hint">non serve</span>' : pill('dt-senzadata', 'da vedere')}</td></tr>`).join('')
       || '<tr><td colspan="7" class="empty">Nessuna richiesta approvata.</td></tr>'}</tbody></table></div>`;
 }
 
@@ -197,7 +198,9 @@ export async function dettaglioFerie(id) {
   if (!r) return toast('Richiesta non trovata, o non ancora approvata dal Direttore.', 'err');
   const banca = bancaRichiesta(r);
   apriDrawer(`Richiesta n° ${r.id} — ${TIPO_FERIE[r.tipo] || r.tipo} — ${r.dipendente}`, '', `
-    ${amm && !r.amm_visto_il ? `<div class="mp-firma-box">
+    ${r.non_usata_il ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>Non usata:</strong> la richiesta era approvata ma il permesso non è stato usato
+      (registrato dalla segreteria il ${dataIt(String(r.non_usata_il).slice(0, 10))}${r.non_usata_motivo ? ` — ${esc(r.non_usata_motivo)}` : ''}): non scala niente.</div>` : ''}
+    ${amm && !r.amm_visto_il && !r.non_usata_il ? `<div class="mp-firma-box">
       <div class="mp-firma-testo"><span class="mp-freccia" aria-hidden="true">👉</span>
         <span>Richiesta approvata dal Direttore: guardate i dati e il modulo, poi registrate la <strong>presa visione</strong>.</span></div>
       <button class="btn btn-primary mp-firma-btn" id="fa-visto">✍️ Prendo visione</button>

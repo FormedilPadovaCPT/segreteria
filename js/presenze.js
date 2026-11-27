@@ -33,7 +33,7 @@ import { MESI, mm2hm, eRipartizione, totaleOre, famigliaCausale, contaAttivita, 
   riscontroBusta, scadenzeFerie, CAUSALI_ASSENZA_GIORNO, CAUSALI_NON_SU_FESTIVO,
   righeDaRecuperare, proponiRighe, saldoPrimaDellaRichiesta, fotografiaBanca, bancaRichiesta, righeTestoBanca,
   chiusuraRecupero, notaRecupero, minutiRichiesta, totaleRigaGenerata, testoSaldoRichiesta,
-  CAUSALE_VISITA, contaSindacali, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
+  CAUSALE_VISITA, contaSindacali, righeDellaRichiesta, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
 
 const CARTELLA_FOGLI = '2_AREE/Amministrazione/personale/fogli_presenze';
 const CARTELLA_RICHIESTE = '2_AREE/Amministrazione/personale/richieste_ferie_permessi';
@@ -87,6 +87,9 @@ const MONTI = [
   { monte: 'visite_mediche', etichetta: 'Visite mediche (art. 45 c.4: 18 ore l’anno, in proporzione al part-time)' },
 ];
 const eVisita = (r) => r?.tipo === 'visita_medica';
+/* approvata ma non usata (27/11/2026): esce da tutti i conteggi, il visto resta */
+const eNonUsata = (r) => !!r?.non_usata_il;
+const statoAut = (r) => (eNonUsata(r) ? ['dt-senzadata', 'approvata · NON USATA'] : AUT[r.aut_stato] || ['', r.aut_stato]);
 const eAssemblea = (r) => r?.tipo === 'riunione_sindacale';
 /* il contatore dell'assemblea sindacale, letto dal database (null se non si legge) */
 async function leggiAssemblea(dip, data, escludiRichiesta = null) {
@@ -1160,7 +1163,7 @@ async function renderFerie(hostArg) {
       <table class="tbl">
         <thead><tr><th>N°</th><th>Dipendente</th><th>Tipo</th><th>Periodo</th><th>Ore</th><th>Nulla osta</th></tr></thead>
         <tbody>${lista.map((r) => {
-          const [cA, lA] = AUT[r.aut_stato] || ['', r.aut_stato];
+          const [cA, lA] = statoAut(r);
           return `<tr data-id="${r.id}">
             <td>${r.id}</td>
             <td>${esc(r.dipendente)}</td>
@@ -1200,7 +1203,7 @@ async function riquadroSaldi(anno) {
     const [r1, r3, r4, r5, r6] = await Promise.all([
       sb.from('s_presenze_spettanze').select('*').eq('dipendente', dipendente),
       sb.from('s_presenze_extra').select('causale, ore_min, pagato').eq('dipendente', dipendente).eq('chiuso', false),
-      sb.from('s_ferie_richieste').select('tipo, monte, ore, data_inizio, righe_generate, aut_stato')
+      sb.from('s_ferie_richieste').select('tipo, monte, ore, data_inizio, righe_generate, aut_stato, non_usata_il')
         .eq('dipendente', dipendente).eq('aut_stato', 'approvata').gte('data_inizio', `${anno}-01-01`).lte('data_inizio', `${anno}-12-31`),
       sb.from('s_presenze_orari').select('*').eq('dipendente', dipendente),
       sb.from('s_presenze_busta').select('*').eq('dipendente', dipendente),
@@ -1209,7 +1212,7 @@ async function riquadroSaldi(anno) {
     busta = r6.data || [];
     spettanze = r1.data || [];
     aperte = r3.data || [];
-    inArrivo = (r4.data || []).filter((r) => !r.righe_generate);
+    inArrivo = (r4.data || []).filter((r) => !r.righe_generate && !r.non_usata_il);
     orari = r5.data || [];
     righe = await leggiTutte(() => sb.from('s_presenze_extra').select('data, causale, ore_min')
       .eq('dipendente', dipendente).in('causale', CAUSALI_SALDO).order('id'));
@@ -1826,7 +1829,7 @@ export async function apriRichiesta(id) {
   }
   const r = richieste.find((x) => x.id === id);
   if (!r) return toast('Richiesta non trovata.', 'err');
-  const [cA, lA] = AUT[r.aut_stato] || ['', r.aut_stato];
+  const [cA, lA] = statoAut(r);
   const sonoDirettore = state.email && conf.direttore_email &&
     state.email.toLowerCase() === conf.direttore_email.toLowerCase();
   const decisa = ['approvata', 'respinta'].includes(r.aut_stato);
@@ -1866,9 +1869,12 @@ export async function apriRichiesta(id) {
       : '<span class="dt-cella dt-senzadata" style="padding:1px 7px">da vedere</span> <span class="hint">la richiesta è nella pagina Amministrazione</span>'}
       <div style="margin-top:6px"><button class="btn btn-ghost btn-sm" id="fe-amm">📧 Bozza per l'Amministrazione</button></div></div>` : ''}
 
+    ${eNonUsata(r) ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>Non usata:</strong> registrato il ${esc(oraIt(r.non_usata_il))}${r.non_usata_da ? ` da ${esc(r.non_usata_da)}` : ''}${r.non_usata_motivo ? ` — ${esc(r.non_usata_motivo)}` : ''}.
+      <br><span class="hint">Il nulla osta resta com’era; la richiesta non scala nessun monte e non entra nei contatori.</span></div>` : ''}
+
     <hr style="margin:14px 0;border:0;border-top:1px solid var(--bordo)">
     ${decisa ? `
-      ${r.aut_stato === 'approvata' && !r.righe_generate && !state.soloDirettore ? `
+      ${r.aut_stato === 'approvata' && !r.righe_generate && !eNonUsata(r) && !state.soloDirettore ? `
       ${eSuppl(r) ? `<p class="hint" style="margin:0 0 8px">Richiesta approvata: registro il movimento di ore
         supplementari in banca ore, ${esc(COMPENSO[r.compenso] || '')}. Le ore fatte davvero si segnano come sempre
         nel foglio del mese, con gli orari.</p>
@@ -1876,7 +1882,8 @@ export async function apriRichiesta(id) {
         (presenze con la nota e movimenti in banca ore), da correggere poi se serve.</p>
       <button class="btn btn-primary" id="fe-genera">📅 Genera le righe dei giorni</button>`}` :
       r.righe_generate ? `<p class="hint">${eSuppl(r) ? 'Movimento già registrato in banca ore.' : 'Righe di presenza e banca ore già generate.'}</p>` : ''}
-      <div style="margin-top:8px"><button class="btn btn-ghost btn-sm" id="fe-pdf">📄 Scarica il modulo con l’esito (PDF)</button></div>` : `
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="fe-pdf">📄 Scarica il modulo con l’esito (PDF)</button>
+        ${r.aut_stato === 'approvata' && !eNonUsata(r) && !state.soloDirettore ? '<button class="btn btn-ghost btn-sm" id="fe-non-usata">🚫 Non usata</button>' : ''}</div>` : `
       <h4 style="margin:0 0 6px">Nulla osta</h4>
       <p class="hint" style="margin:0 0 10px">Scegli la strada: dall'app (mail al Direttore col link) o giro cartaceo.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1907,6 +1914,7 @@ export async function apriRichiesta(id) {
   $('#fe-approva')?.addEventListener('click', (ev) => decidiRichiesta(r, 'approvata', ev.currentTarget));
   $('#fe-respingi')?.addEventListener('click', (ev) => decidiRichiesta(r, 'respinta', ev.currentTarget));
   $('#fe-genera')?.addEventListener('click', (ev) => generaRighe(r, ev.currentTarget));
+  $('#fe-non-usata')?.addEventListener('click', (ev) => segnaNonUsata(r, ev.currentTarget));
   $('#fe-banca')?.addEventListener('click', () => sceltaRigheRichiesta(r));
   $('#fe-amm')?.addEventListener('click', (ev) => bozzaAmministrazione(r, ev.currentTarget));
   $('#fe-elimina')?.addEventListener('click', async () => {
@@ -1915,6 +1923,57 @@ export async function apriRichiesta(id) {
     chiudiDrawer();
     renderFerie();
   });
+}
+
+/* APPROVATA MA NON USATA (27/11/2026, chiesto dall'utente: permesso per visita medica
+   del 26/11 approvato, poi il dipendente è arrivato in orario). Il visto del Direttore
+   resta com'è — è un fatto vero — e accanto si scrive che la richiesta non è stata
+   usata: esce dalle ore in arrivo, dai contatori e dall'elenco da generare, e la pagina
+   dell'Amministrazione la mostra «non usata». Se le righe erano già state generate si
+   tolgono, dopo averle mostrate: si riconoscono dalla nota «Richiesta n° N» in banca
+   ore e dalla nota della causale in maiuscolo nella griglia, nei giorni della richiesta.
+   Recupero e ore supplementari no: toccano altre partite, si correggono dalla Banca ore. */
+async function segnaNonUsata(r, btn) {
+  if (r.righe_generate && (eSuppl(r) || r.tipo === 'recupero')) {
+    return toast(eSuppl(r)
+      ? 'Il movimento di ore supplementari è già in banca ore: correggilo o eliminalo dalla Banca ore.'
+      : 'Il recupero è già in banca ore e può aver chiuso le ore supplementari collegate: correggilo a mano dalla Banca ore.', 'err');
+  }
+  const da = r.data_inizio;
+  const a = r.data_fine || r.data_inizio;
+  let extra = []; let pres = [];
+  if (r.righe_generate) {
+    const causale = tipoRic(r.tipo).causale;
+    const [{ data: ex, error: e1 }, { data: pr, error: e2 }] = await Promise.all([
+      sb.from('s_presenze_extra').select('id, data, causale, ore_min, note').eq('dipendente', r.dipendente).gte('data', da).lte('data', a),
+      sb.from('s_presenze').select('id, data, tot_min, note').eq('dipendente', r.dipendente).gte('data', da).lte('data', a),
+    ]);
+    if (e1 || e2) return toast('Non sono riuscito a leggere le righe generate dalla richiesta: niente cambiato. Riprova.', 'err');
+    extra = righeDellaRichiesta(ex, r.id);
+    pres = (pr || []).filter((p) => String(p.note || '').trim() === causale.toUpperCase());
+  }
+  const elenco = [
+    ...extra.map((e) => `banca ore ${dataIt(e.data)} ${e.causale} ${mm2hm(e.ore_min)}`),
+    ...pres.map((p) => `griglia ${dataIt(p.data)} «${p.note}»`),
+  ];
+  if (r.righe_generate && !elenco.length && !confirm(`Non trovo le righe generate dalla richiesta n° ${r.id} (forse corrette a mano).`
+    + '\nLa segno non usata senza toccare presenze e banca ore?')) return;
+  const motivo = prompt(`Richiesta n° ${r.id}, ${etichettaTipo(r.tipo).toLowerCase()} del ${dataIt(da)}: perché non è stata usata? (facoltativo)`, '');
+  if (motivo === null) return;
+  if (!confirm(`Segno la richiesta n° ${r.id} come NON USATA?\nIl nulla osta del Direttore resta com'è; la richiesta esce da contatori e ore in arrivo.`
+    + (elenco.length ? `\n\nTolgo queste righe:\n${elenco.join('\n')}` : ''))) return;
+  attendi(btn, true, 'Registro…');
+  try {
+    if (extra.length) await scrivi(sb.from('s_presenze_extra').delete().in('id', extra.map((e) => e.id)), 's_presenze_extra: righe non tolte');
+    if (pres.length) await scrivi(sb.from('s_presenze').delete().in('id', pres.map((p) => p.id)), 's_presenze: righe non tolte');
+    await scrivi(sb.from('s_ferie_richieste').update({
+      righe_generate: false, non_usata_il: new Date().toISOString(), non_usata_da: state.email,
+      non_usata_motivo: String(motivo).trim() || null, aggiornato_da: state.email, updated_at: new Date().toISOString(),
+    }).eq('id', r.id), 's_ferie_richieste: richiesta non aggiornata');
+    toast(`Richiesta n° ${r.id} segnata non usata${elenco.length ? `, tolte ${elenco.length} righe` : ''}.`, 'ok');
+    chiudiDrawer();
+    await renderFerie();
+  } catch (e) { toast(e.message, 'err'); } finally { attendi(btn, false); }
 }
 
 const nomeRichiesta = (r, conVisto) =>

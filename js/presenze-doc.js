@@ -1498,6 +1498,14 @@ export function chiusuraRecupero(minutiRecupero, collegateOra) {
   return { chiudi: true, motivo: null };
 }
 
+/* Le righe di banca ore nate da una richiesta: la nota comincia con «Richiesta n° N»
+   seguito da qualcosa che non è una cifra (la n° 4 non deve prendere la n° 45).
+   Serve a «Non usata» (27/11/2026) per togliere le righe già generate. */
+export function righeDellaRichiesta(righe, id) {
+  const sua = new RegExp(`Richiesta n° ${Number(id)}(\\D|$)`);
+  return (righe || []).filter((e) => sua.test(e.note || ''));
+}
+
 export const notaRecupero = (r) => `Richiesta n° ${r.id}${(r.banca_righe || []).length ? ` — recupera ID ${r.banca_righe.map((e) => e.id).join('+')}` : ''}`;
 
 /* ── 7. La riga «di cui» del permesso sindacale a ore (19/10/2026) ──

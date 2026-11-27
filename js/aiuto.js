@@ -261,6 +261,7 @@ window.AIUTO_TESTI = {
   'ct-nuovo': 'Registra le ore di una riunione, formazione o progetto: sono già dentro le ore lavorate e non si sommano.',
   'fe-nuova': 'Apre una richiesta di ferie, permesso, recupero, visita medica, ore supplementari o la partecipazione a un\'assemblea sindacale.',
   'fr-crea': 'Crea la richiesta. Per l\'assemblea sindacale la registra già approvata, senza nulla osta, e la conta nelle 12 ore retribuite dell\'anno formativo.',
+  'fe-non-usata': 'Segna la richiesta approvata come non usata: il nulla osta resta, ma esce da contatori e ore in arrivo. Se le righe erano già generate, le mostra e le toglie.',
   'fe-genera': 'Genera le righe dei giorni richiesti, una per giorno. Per la visita medica le ore oltre il tetto dell\'anno (18, in proporzione al part-time) vanno in banca ore come «Recupero».',
   'fr-vm-perse-et': 'Il permesso per visita medica (art. 45 c.4) vale solo per sé: per i figli ci sono altre regole.',
   'fr-vm-ssn-et': 'Vale per visite specialistiche ed esami prescritti dal SSN o in struttura convenzionata.',
