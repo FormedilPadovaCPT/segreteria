@@ -56,14 +56,82 @@ export const eRipartizione = (p) => {
 export const totaleOre = (presenze) =>
   (presenze || []).reduce((s, p) => s + (eRipartizione(p) ? 0 : (p.tot_min || 0)), 0);
 
+/* LE RICHIESTE APPROVATE E NON USATE NEL FOGLIO (27/11/2026, chiesto dall'utente:
+   «quando una cosa non viene utilizzata, che si dica, in maniera che l'Amministrazione
+   possa capirlo»). Il nulla osta della n° 45 (visita medica del 26/11) l'Amministrazione
+   l'aveva visto: senza una riga nel foglio, l'ora mancante sembrava dimenticata.
+   Si scrive due volte: sul giorno, in una riga sua della griglia, e in un riquadro
+   sotto i saldi con le date, il visto e il motivo. Il nome di chi ha dato il visto
+   non serve: sta sul modulo della richiesta. */
+const TIPO_BREVE = {
+  ferie: 'ferie', permesso: 'permesso', permesso_rsu: 'permesso RSU', riunione_sindacale: 'assemblea',
+  legge104: 'legge 104', recupero: 'recupero', visita_medica: 'visita medica', supplementari: 'ore supplementari',
+};
+const hhmm = (t) => (t ? String(t).slice(0, 5) : '');
+export function nonUsateNelPeriodo(richieste, da, a) {
+  return (richieste || [])
+    .filter((r) => r.non_usata_il && r.aut_stato === 'approvata' && r.data_inizio
+      && r.data_inizio <= a && (r.data_fine || r.data_inizio) >= da)
+    .sort((p, q) => (p.data_inizio < q.data_inizio ? -1 : p.data_inizio > q.data_inizio ? 1 : (p.id || 0) - (q.id || 0)));
+}
+/* la riga della griglia: non ha orari, quindi occupa tutta la larghezza dopo il giorno */
+export function etichettaNonUsataGiorno(r) {
+  const orario = r.ora_dalle ? ` dalle ${hhmm(r.ora_dalle)} alle ${hhmm(r.ora_alle)}` : '';
+  const tutta = String(r.etichetta || TIPO_BREVE[r.tipo] || r.tipo).replace(/\s*\(.*\)\s*$/, '');
+  const cosa = tutta.charAt(0).toLowerCase() + tutta.slice(1);
+  return `NON USATA — richiesta n° ${r.id}: ${cosa}${orario}`;
+}
+/* giorno del mese → richieste non usate che lo coprono */
+export function nonUsatePerGiorno(nonUsate, anno, mese) {
+  const per = {};
+  const nGiorni = new Date(anno, mese, 0).getDate();
+  for (let g = 1; g <= nGiorni; g++) {
+    const iso = `${anno}-${String(mese).padStart(2, '0')}-${String(g).padStart(2, '0')}`;
+    for (const r of nonUsate || []) {
+      if (r.data_inizio <= iso && (r.data_fine || r.data_inizio) >= iso) (per[g] = per[g] || []).push(r);
+    }
+  }
+  return per;
+}
+/* le righe del riquadro: [titolo, dettaglio, motivo o null] */
+export function righeNonUsata(r) {
+  const fine = r.data_fine && r.data_fine !== r.data_inizio ? ` al ${dataIt(r.data_fine)}` : '';
+  const quando = `${fine ? 'dal' : 'il'} ${dataIt(r.data_inizio)}${fine}${r.ora_dalle ? ` dalle ${hhmm(r.ora_dalle)} alle ${hhmm(r.ora_alle)}` : ''}`;
+  const ore = r.ore != null && r.ore !== '' ? `, ${String(r.ore).replace('.', ',')} ${Number(r.ore) === 1 ? 'ora' : 'ore'}` : '';
+  const visto = r.data_autorizzazione ? `approvata il ${dataIt(r.data_autorizzazione)}` : 'approvata';
+  return [
+    `Richiesta n° ${r.id} — ${r.etichetta || TIPO_BREVE[r.tipo] || r.tipo}`,
+    `${quando}${ore} · ${visto} · segnata NON USATA il ${dataIt(String(r.non_usata_il).slice(0, 10))}`,
+    r.non_usata_motivo ? `Motivo: ${r.non_usata_motivo}` : null,
+  ];
+}
+function sezioneNonUsate(c, nonUsate) {
+  if (!(nonUsate || []).length) return;
+  c.serve(40 + nonUsate.length * 36);
+  c.stato.y -= 6;
+  c.scrivi('RICHIESTE APPROVATE E NON USATE', c.bold, 10, c.nero);
+  c.stato.y -= 2;
+  for (const r of nonUsate) {
+    const [titolo, dettaglio, motivo] = righeNonUsata(r);
+    c.serve(36);
+    c.scrivi(titolo, c.bold, 9, c.arancio);
+    c.scrivi(dettaglio, c.font, 8.5, c.nero);
+    if (motivo) c.scrivi(motivo, c.italic, 8, c.grigio);
+    c.stato.pagina.drawLine({ start: { x: SX, y: c.stato.y + 6 }, end: { x: DX, y: c.stato.y + 6 }, thickness: 0.4, color: c.grigioChiaro });
+    c.stato.y -= 2;
+  }
+  c.scrivi('Il nulla osta resta agli atti, ma la richiesta non è stata usata: queste ore non sono nel foglio né nei saldi.', c.italic, 7.5, c.grigio);
+}
+
 /* ── 1. foglio rilevazione presenze ──
    presenze = righe s_presenze del mese (ordinate per data),
    extra = righe s_presenze_extra del mese.
    Disegno «carta Formedil» come gli altri documenti dell'app:
    banda arancio d'intestazione, griglia con verticali, weekend
    ombreggiati, assenze in evidenza, totale in banda piena. */
-export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, matricola, livello, saldi }) {
+export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, matricola, livello, saldi, nonUsate }) {
   const c = await apriCarta();
+  const nuGiorno = nonUsatePerGiorno(nonUsate, anno, mese);
 
   c.scrivi('FOGLIO RILEVAZIONE PRESENZE', c.bold, 14, c.nero);
   c.scrivi(`${MESI[mese - 1].toUpperCase()} ${anno}`, c.bold, 11, c.arancio);
@@ -83,10 +151,10 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
     const per = {};
     for (const p of presenze) per[p.data.slice(8, 10)] = (per[p.data.slice(8, 10)] || 0) + 1;
     let n = 0;
-    for (let g = 1; g <= new Date(anno, mese, 0).getDate(); g++) n += Math.max(1, per[String(g).padStart(2, '0')] || 0);
+    for (let g = 1; g <= new Date(anno, mese, 0).getDate(); g++) n += Math.max(1, per[String(g).padStart(2, '0')] || 0) + (nuGiorno[g] || []).length;
     return n;
   })();
-  const riservaSaldi = (saldi || []).length ? 40 + saldi.length * 14 : 0;
+  const riservaSaldi = ((saldi || []).length ? 40 + saldi.length * 14 : 0) + ((nonUsate || []).length ? 40 + nonUsate.length * 36 : 0);
   const RH = Math.max(11, Math.min(13.6, (c.stato.y - 3 - 37.5 - riservaSaldi - 72) / nRighe));
   const biancoSporco = { r: 0.965, g: 0.965, b: 0.965 };
   const rgbOf = (o) => o; /* leggibilità */
@@ -123,11 +191,13 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
 
   for (let g = 1; g <= nGiorni; g++) {
     const dow = new Date(anno, mese - 1, g).getDay();
-    const righe = perGiorno[g] || [null];
+    /* le richieste non usate del giorno hanno una riga loro, sotto le presenze */
+    const righe = [...(perGiorno[g] || [null]), ...(nuGiorno[g] || []).map((r) => ({ nonUsata: r }))];
     const festivo = dow === 0 || dow === 6;
     for (let i = 0; i < righe.length; i++) {
       if (c.stato.y < 84) { c.nuovaPagina(); intesta(); }
-      const p = righe[i];
+      const p = righe[i]?.nonUsata ? null : righe[i];
+      const nu = righe[i]?.nonUsata;
       const yTop = c.stato.y + RH - 3.5;                 /* bordo alto della cella */
       if (festivo) {
         c.stato.pagina.drawRectangle({ x: SX, y: yTop - RH, width: DX - SX, height: RH,
@@ -161,6 +231,13 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
         }
         if ((p.tot_min || 0) > 0 && !eRipartizione(p) && !contato[g]) { contato[g] = true; giorniLavorati += 1; }
       }
+      if (nu) {
+        /* fondo arancio chiaro sopra le colonne vuote, che copre le verticali */
+        c.stato.pagina.drawRectangle({ x: B[1] + 0.5, y: yTop - RH + 0.5, width: DX - B[1] - 1, height: RH - 1,
+          color: { type: 'RGB', red: 0.992, green: 0.933, blue: 0.902 } });
+        c.stato.pagina.drawText(taglia(c.bold, 7.6, etichettaNonUsataGiorno(nu), DX - B[1] - 12),
+          { x: B[1] + 6, y: c.stato.y, size: 7.6, font: c.bold, color: c.arancio });
+      }
       c.stato.y -= RH;
     }
   }
@@ -176,6 +253,7 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
 
   /* i saldi a fine mese, come il «RESIDUO TOT.» della busta (02/10/2026) */
   sezioneSaldi(c, `SALDI A FINE ${MESI[mese - 1].toUpperCase()} ${anno}`, saldi);
+  sezioneNonUsate(c, nonUsate);
   /* ── pagina 2: il riepilogo per causale, come la stampa Access ── */
   paginaMovimenti(c, `${MESI[mese - 1].toUpperCase()} ${anno} — ${dipendente}`, extra, 'TOTALE MOVIMENTI DEL MESE');
   return salva(c.doc);
@@ -643,7 +721,7 @@ export function etichettaPeriodo(da, a) {
   return `${MESI[ma - 1]} ${ya} – ${MESI[mb - 1]} ${yb}`;
 }
 
-export async function pdfPresenzePeriodo({ dipendente, da, a, presenze, extra }) {
+export async function pdfPresenzePeriodo({ dipendente, da, a, presenze, extra, nonUsate }) {
   const c = await apriCarta();
   const mesi = raggruppaPeriodo(presenze, da, a);
   const totPeriodo = mesi.reduce((s, x) => s + x.totMin, 0);
@@ -688,6 +766,7 @@ export async function pdfPresenzePeriodo({ dipendente, da, a, presenze, extra })
   const totTxt = `${mm2hm(totPeriodo)}   —   giorni con presenza: ${giorniPeriodo}`;
   c.stato.pagina.drawText(totTxt, { x: DX - 8 - c.bold.widthOfTextAtSize(totTxt, 9.5), y: yR - 13, size: 9.5, font: c.bold, color: c.bianco });
   c.stato.y = yR - 40;
+  if ((nonUsate || []).length) { sezioneNonUsate(c, nonUsate); c.stato.y -= 14; }
 
   /* dettaglio: le sole giornate con presenza, mese per mese */
   c.serve(40);

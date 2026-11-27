@@ -467,6 +467,20 @@ function testiMovimenti(extra) {
   };
 }
 
+/* le richieste approvate e poi NON USATE del periodo, per il foglio e la mail
+   all'Amministrazione (27/11/2026, chiesto dall'utente): il nulla osta l'ha visto,
+   e senza una riga non saprebbe perché quelle ore mancano */
+async function leggiNonUsate(da, a) {
+  const { data, error } = await sb.from('s_ferie_richieste')
+    .select('id, tipo, data_inizio, data_fine, ora_dalle, ora_alle, ore, aut_stato, data_autorizzazione, non_usata_il, non_usata_motivo')
+    .eq('dipendente', dipendente).not('non_usata_il', 'is', null).lte('data_inizio', a);
+  if (error) throw new Error('Non sono riuscito a leggere le richieste non usate del periodo: foglio non preparato. Riprova.');
+  const { nonUsateNelPeriodo } = await import('./presenze-doc.js');
+  return nonUsateNelPeriodo(data, da, a).map((r) => ({ ...r, etichetta: etichettaTipo(r.tipo) }));
+}
+const testoNonUsate = (nonUsate) => nonUsate.map((r) => `- n. ${r.id}, ${etichettaTipo(r.tipo).toLowerCase()} ${r.data_fine && r.data_fine !== r.data_inizio
+  ? `dal ${dataIt(r.data_inizio)} al ${dataIt(r.data_fine)}` : `del ${dataIt(r.data_inizio)}`}${r.ora_dalle ? ` dalle ${hm(r.ora_dalle)} alle ${hm(r.ora_alle)}` : ''}: approvata ma NON USATA${r.non_usata_motivo ? ` (${r.non_usata_motivo})` : ''}`).join('\n');
+
 /* fine mese: foglio REGP (+ deposito Drive e bozza mail se conMail) */
 async function chiudiMese(btn, conMail) {
   attendi(btn, true, 'Preparo il foglio…');
@@ -474,8 +488,10 @@ async function chiudiMese(btn, conMail) {
     const { anno, mese, presenze, extra, orario } = await datiMese();
     if (!presenze.length && !confirm('Il mese non ha righe di presenza: genero comunque il foglio vuoto?')) return;
     const saldi = await saldiAFineMese(anno, mese, orario);
+    const nonUsate = await leggiNonUsate(`${anno}-${String(mese).padStart(2, '0')}-01`,
+      `${anno}-${String(mese).padStart(2, '0')}-${String(new Date(anno, mese, 0).getDate()).padStart(2, '0')}`);
     const { pdfFoglioPresenze } = await import('./presenze-doc.js');
-    const byte = await pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, saldi });
+    const byte = await pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, saldi, nonUsate });
     const nomeFile = `${anno}_${String(mese).padStart(2, '0')}_01_REGP_${dipFile(dipendente)}_foglio-presenze-${MESI[mese - 1]}.pdf`;
 
     if (!conMail) {
@@ -518,7 +534,7 @@ async function chiudiMese(btn, conMail) {
 in allegato il foglio di rilevazione presenze di ${dipendente} per il mese di ${MESI[mese - 1]} ${anno}.
 
 Ore lavorate nel mese: ${mm2hm(totMese)}.
-${riepilogo ? `\nMovimenti del mese (straordinari, permessi, recuperi):\n${riepilogo}\n` : ''}${dettaglio ? `\nDettaglio attività (ore già comprese in quelle lavorate, non si sommano):\n${dettaglio}\n` : ''}${bancaTxt ? `\nBanca ore e conteggi aperti:\n${bancaTxt}\n` : ''}${saldi.length ? `\nSaldi a fine ${MESI[mese - 1]} (da confrontare col «RESIDUO TOT.» della busta):\n${saldi.map((x) => `- ${x.nome}: ${oreCentesimi(x.residuo_min)} h${x.giorni ? ` (circa ${x.giorni} giorni)` : ''}`).join('\n')}\n` : ''}
+${riepilogo ? `\nMovimenti del mese (straordinari, permessi, recuperi):\n${riepilogo}\n` : ''}${dettaglio ? `\nDettaglio attività (ore già comprese in quelle lavorate, non si sommano):\n${dettaglio}\n` : ''}${bancaTxt ? `\nBanca ore e conteggi aperti:\n${bancaTxt}\n` : ''}${saldi.length ? `\nSaldi a fine ${MESI[mese - 1]} (da confrontare col «RESIDUO TOT.» della busta):\n${saldi.map((x) => `- ${x.nome}: ${oreCentesimi(x.residuo_min)} h${x.giorni ? ` (circa ${x.giorni} giorni)` : ''}`).join('\n')}\n` : ''}${nonUsate.length ? `\nRichieste approvate e non usate (il nulla osta resta, le ore non sono nel foglio né nei saldi):\n${testoNonUsate(nonUsate)}\n` : ''}
 Il foglio è anche depositato in archivio (personale/fogli_presenze).
 
 Cordiali saluti.
@@ -577,8 +593,9 @@ async function prospettoPeriodo(btn, conMail) {
     if (e1 || e2) throw new Error('Non sono riuscito a leggere le presenze del periodo. Riprova.');
     const presenze = pres || [];
     if (!presenze.length && !confirm('Nel periodo non ci sono righe di presenza: genero comunque il prospetto vuoto?')) return;
+    const nonUsate = await leggiNonUsate(da, a);
     const { pdfPresenzePeriodo, raggruppaPeriodo, etichettaPeriodo } = await import('./presenze-doc.js');
-    const byte = await pdfPresenzePeriodo({ dipendente, da, a, presenze, extra: extra || [] });
+    const byte = await pdfPresenzePeriodo({ dipendente, da, a, presenze, extra: extra || [], nonUsate });
     const nomeFile = `${da.replace(/-/g, '_')}_REGP_${dipFile(dipendente)}_prospetto-presenze-dal-${da}-al-${a}.pdf`;
 
     if (!conMail) {
@@ -617,7 +634,7 @@ Ore per mese:
 ${perMese}
 
 Totale del periodo: ${mm2hm(totPeriodo)}.
-${movimenti ? `\nMovimenti del periodo (straordinari, permessi, recuperi):\n${movimenti}\n` : ''}${dettaglio ? `\nDettaglio attività (ore già comprese in quelle lavorate, non si sommano):\n${dettaglio}\n` : ''}
+${movimenti ? `\nMovimenti del periodo (straordinari, permessi, recuperi):\n${movimenti}\n` : ''}${dettaglio ? `\nDettaglio attività (ore già comprese in quelle lavorate, non si sommano):\n${dettaglio}\n` : ''}${nonUsate.length ? `\nRichieste approvate e non usate (il nulla osta resta, le ore non sono nel prospetto):\n${testoNonUsate(nonUsate)}\n` : ''}
 Il prospetto è anche depositato in archivio (personale/fogli_presenze).
 
 Cordiali saluti.
