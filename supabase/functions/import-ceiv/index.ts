@@ -151,13 +151,19 @@ serve(async (req) => {
     const { data: esito, error: eApp } = await sb.rpc('ceiv_applica', { p_data: dataLista })
     if (eApp) throw new Error('Applicazione non riuscita: ' + eApp.message)
 
+    /* il registro dei codici visti (27/11/2026): dice quali imprese sono comparse
+       con questa lista, per la pagina «Benvenuto nuove imprese». Un errore qui non
+       annulla il caricamento, già fatto: lo si dice nella risposta. */
+    const { data: codici, error: eCod } = await sb.rpc('ceiv_codici_aggiorna', { p_data: dataLista })
+    const registro = eCod ? { errore: 'Registro dei codici non aggiornato: ' + eCod.message } : codici
+
     /* la data della lista resta anche in configurazione */
     await sb.from('s_config').upsert({
       chiave: 'ceiv_lista_al', valore: dataLista,
       descrizione: 'Data dell\'ultimo aggiornamento della lista CEIV (import-ceiv)',
     }, { onConflict: 'chiave' })
 
-    return risposta({ ok: true, data_lista: dataLista, caricate: record.length, ...esito })
+    return risposta({ ok: true, data_lista: dataLista, caricate: record.length, ...esito, codici: registro })
   } catch (e) {
     console.error('import-ceiv:', e)
     return risposta({ error: (e as Error).message }, 400)

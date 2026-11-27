@@ -307,8 +307,14 @@ try {
 
       <!-- ── COMUNICAZIONE (redazione automatica social) ── -->
       <section id="view-comunicazione" class="view hidden">
-        <div class="view-head"><h2>Comunicazione — la coda dei post dell'Area Sicurezza e Salute</h2></div>
+        <div class="view-head"><h2>Comunicazione</h2>
+          <div class="seg" id="cm-sezioni">
+            <button class="seg-btn is-active" data-sez="post">📣 Post social</button>
+            <button class="seg-btn" data-sez="benvenuto">🤝 Benvenuto nuove imprese<span id="bv-conta"></span></button>
+          </div>
+        </div>
         <div id="comunicazione-host" class="condensa"></div>
+        <div id="benvenuto-host" class="condensa hidden"></div>
       </section>
 
       <!-- ── STATISTICHE ── -->

@@ -229,8 +229,9 @@ async function vaiA(vista) {
 
   if (vista === 'comunicazione') {
     mostraVista('comunicazione');
-    mod.comunicazione = mod.comunicazione || await import('./comunicazione.js');
-    return mod.comunicazione.render();
+    /* due linguette (27/11/2026): i post social e il benvenuto alle imprese nuove iscritte */
+    mod.benvenuto = mod.benvenuto || await import('./benvenuto.js');
+    return mod.benvenuto.apriSezione();
   }
   if (vista === 'commissione') {
     mostraVista('commissione');

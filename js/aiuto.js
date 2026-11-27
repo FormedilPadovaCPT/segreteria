@@ -285,6 +285,11 @@ window.AIUTO_TESTI = {
   'la-manda': 'Prende un numero di protocollo in uscita (se la lettera ne ha già uno riusa quello), la genera sulla carta intestata e la manda in firma: al Direttore arriva la mail, poi tocca al tecnico.',
   't:deposita e prepara la mail': 'Mette la lettera firmata da tutti e due nella cartella del tecnico, la collega al protocollo e scarica la bozza mail per il tecnico. La mail la mandi tu.',
   'cm-nuovo': 'Apre un post nuovo in bozza.',
+  /* benvenuto alle imprese nuove iscritte (27/11/2026) */
+  't:post social': 'La coda dei post dell'Area: bozze della redazione del lunedì, visto del Coordinatore e del Direttore, pubblicazione.',
+  't:benvenuto nuove imprese': 'Le imprese comparse nell'ultima lista della Cassa Edile e attive: da qui si prepara la mail di benvenuto approvata dal Direttore.',
+  'bv-prepara': 'Prende il numero di protocollo in uscita (testo completo nelle note) e scarica le bozze: A cpt@, le imprese spuntate in copia nascosta, 100 per bozza. Non spedisce niente: la mail si manda da Outlook.',
+  'bv-escludi': 'Toglie le imprese spuntate dal benvenuto, con un motivo che resta scritto. Si può tornare indietro col ↩.',
   'cm-linee': 'Le indicazioni per la prossima redazione automatica del lunedì.',
   'cm-materia': 'I numeri con cui la redazione lavora: visite, corsi, eventi del periodo.',
   'pd-al-coord': 'Manda il post al Coordinatore per il visto: dopo passa da solo al Direttore.',
