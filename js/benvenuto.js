@@ -91,12 +91,23 @@ export async function render() {
   const host = $('#benvenuto-host');
   host.innerHTML = '<p class="empty">Un istante…</p>';
   try { await carica(); } catch (e) { host.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  disegna();
+}
 
+/* ridisegna senza rileggere il database: spunte, lista scelta e indirizzi
+   corretti a mano cambiano solo la pagina (27/11/2026: prima ogni spunta di
+   «spunta tutte» rileggeva tutto e la casella tornava vuota) */
+function disegna() {
+  const host = $('#benvenuto-host');
   const liste = listeDelleCandidate(cand);
   if (!lista || !liste.includes(lista)) lista = liste[0] || null;
   const qui = cand.filter((c) => c.prima_lista === lista);
-  /* le spunte valgono solo per ciò che si vede e si può proporre */
-  scelte = new Set([...scelte].filter((k) => qui.some((c) => c.codice === k && proponibile(c))));
+  /* le spunte valgono per ciò che si vede ed è ancora da accogliere: anche le
+     imprese senza un indirizzo buono si spuntano, per escluderle */
+  scelte = new Set([...scelte].filter((k) => qui.some((c) => c.codice === k && statoCandidata(c) === 'da-fare')));
+  const nProp = qui.filter((c) => scelte.has(c.codice) && proponibile(c)).length;
+  const proponibili = qui.filter(proponibile);
+  const tutte = proponibili.length > 0 && proponibili.every((c) => scelte.has(c.codice));
 
   const conta = (s) => qui.filter((c) => statoCandidata(c) === s).length;
   const daFare = qui.filter((c) => statoCandidata(c) === 'da-fare');
@@ -118,7 +129,7 @@ export async function render() {
     if (st === 'preparata' || st === 'inviata') colStato += `<br><span class="hint">${esc(c.protocollo_codice || '')}${c.lotto ? ` · lotto ${c.lotto}` : ''}${c.inviata_il ? ` · ${dataIt(c.inviata_il)}` : ''}</span>`;
     if (st === 'esclusa') colStato += `<br><span class="hint">${esc(c.motivo || '')}</span> <button class="btn btn-ghost btn-sm bv-riporta" data-cod="${esc(c.codice)}" data-aiuto="Toglie l'esclusione: l'impresa torna fra quelle da accogliere.">↩</button>`;
     return `<tr>
-      <td>${st === 'da-fare' ? `<input type="checkbox" class="bv-sel" data-cod="${esc(c.codice)}" ${scelte.has(c.codice) ? 'checked' : ''} ${puo ? '' : 'disabled'}>` : ''}</td>
+      <td>${st === 'da-fare' ? `<input type="checkbox" class="bv-sel" data-cod="${esc(c.codice)}" ${scelte.has(c.codice) ? 'checked' : ''}${puo ? '' : ' data-aiuto="Senza un indirizzo buono non riceve la mail: si può spuntare per escluderla, o correggere l’indirizzo accanto."'}>` : ''}</td>
       <td><strong>${esc(c.ragione_sociale || '')}</strong><br><span class="hint">${esc([c.comune, c.prov].filter(Boolean).join(' '))} · codice Cassa ${esc(c.codice)}${c.telefono ? ` · tel. ${esc(c.telefono)}` : ''}</span></td>
       <td>${colIndirizzo}</td>
       <td>${colStato}</td>
@@ -139,7 +150,7 @@ export async function render() {
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn btn-ghost btn-sm" id="bv-escludi" ${scelte.size ? '' : 'disabled'}>🚫 Escludi le spuntate</button>
-        <button class="btn btn-primary btn-sm" id="bv-prepara" ${scelte.size ? '' : 'disabled'}>✉️ Prepara la mail (${scelte.size})</button>
+        <button class="btn btn-primary btn-sm" id="bv-prepara" ${nProp ? '' : 'disabled'}>✉️ Prepara la mail (${nProp})</button>
       </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
@@ -149,7 +160,7 @@ export async function render() {
       <span class="dt-cella" style="padding:4px 10px">🚫 ${conta('esclusa')} escluse</span>
       ${Object.entries(inBozza).map(([id, b]) => `<button class="btn btn-ghost btn-sm bv-inviata" data-prot="${id}" data-aiuto="Dopo averla mandata da Outlook: segna inviate le imprese di questo protocollo e mette la data di invio sul protocollo.">✓ ${esc(b.codice || 'protocollo')} mandata da Outlook (${b.n})</button>`).join('')}
     </div>
-    ${daFare.length ? `<p style="margin:0 0 6px"><label class="hint"><input type="checkbox" id="bv-tutte"> spunta tutte quelle con un indirizzo buono</label></p>` : ''}
+    ${proponibili.length ? `<p style="margin:0 0 6px"><label class="hint"><input type="checkbox" id="bv-tutte" ${tutte ? 'checked' : ''}> spunta tutte quelle con un indirizzo buono</label></p>` : ''}
     <div class="table-wrap">
       <table class="tbl">
         <thead><tr><th></th><th>Impresa</th><th>Indirizzo per la mail</th><th>Stato</th></tr></thead>
@@ -168,19 +179,19 @@ export async function render() {
 
   $('#bv-liste')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-val]');
-    if (b) { lista = b.dataset.val; scelte.clear(); render(); }
+    if (b) { lista = b.dataset.val; scelte.clear(); disegna(); }
   });
   host.querySelectorAll('.bv-sel').forEach((x) => x.addEventListener('change', () => {
     x.checked ? scelte.add(x.dataset.cod) : scelte.delete(x.dataset.cod);
-    aggiornaPulsanti();
+    aggiornaPulsanti(qui);
   }));
   host.querySelectorAll('.bv-ind').forEach((x) => x.addEventListener('change', () => {
     correzioni[x.dataset.cod] = x.value;
-    render();
+    disegna();
   }));
   $('#bv-tutte')?.addEventListener('change', (e) => {
-    qui.filter(proponibile).forEach((c) => (e.target.checked ? scelte.add(c.codice) : scelte.delete(c.codice)));
-    render();
+    proponibili.forEach((c) => (e.target.checked ? scelte.add(c.codice) : scelte.delete(c.codice)));
+    disegna();
   });
   $('#bv-prepara')?.addEventListener('click', (e) => prepara(e.currentTarget, qui));
   $('#bv-escludi')?.addEventListener('click', (e) => escludi(e.currentTarget, qui));
@@ -188,10 +199,12 @@ export async function render() {
   host.querySelectorAll('.bv-riporta').forEach((b) => b.addEventListener('click', () => riporta(b, b.dataset.cod)));
 }
 
-function aggiornaPulsanti() {
-  const p = $('#bv-prepara'), x = $('#bv-escludi');
-  if (p) { p.disabled = !scelte.size; p.textContent = `✉️ Prepara la mail (${scelte.size})`; }
+function aggiornaPulsanti(qui) {
+  const n = qui.filter((c) => scelte.has(c.codice) && proponibile(c)).length;
+  const p = $('#bv-prepara'), x = $('#bv-escludi'), t = $('#bv-tutte');
+  if (p) { p.disabled = !n; p.textContent = `✉️ Prepara la mail (${n})`; }
   if (x) x.disabled = !scelte.size;
+  if (t) { const pr = qui.filter(proponibile); t.checked = pr.length > 0 && pr.every((c) => scelte.has(c.codice)); }
 }
 
 /* ── prepara: protocollo, bozze, registro ── */
