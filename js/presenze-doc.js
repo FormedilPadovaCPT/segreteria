@@ -370,11 +370,43 @@ export function contaAttivita({ extra, presenze, collegamenti = [], nomiProgetti
    suo monte; lo sciopero non è retribuito. Si mostra il consumato del periodo
    scelto, mai un residuo. */
 export const CONTATORI_SINDACALI = [
-  { causale: 'Riunione sindacale', etichetta: 'Assemblea sindacale (riunione sindacale)',
-    nota: 'retribuita, 12 ore per anno formativo (art. 17 B CCNL): il contatore delle 12 ore è nella scheda Ferie e permessi' },
-  { causale: 'Permesso sindacale RSU', etichetta: 'Permesso sindacale RSU', nota: 'monte del gruppo RSU, circa 8 ore mensili: non è un tetto' },
+  { causale: 'Riunione sindacale', etichetta: 'Assemblea sindacale dei lavoratori (riunione sindacale)',
+    nota: 'solo l’assemblea degli operatori indetta da RSU o sindacati: 12 ore retribuite per anno formativo (art. 17 B CCNL). Il contatore delle 12 ore è nella scheda Ferie e permessi' },
+  { causale: 'Permesso sindacale RSU', etichetta: 'Permesso sindacale RSU',
+    nota: 'mandato RSU: riunioni della RSU e incontri con la Presidenza chiesti dalla RSU (art. 17 A: 8 ore mensili in media per anno formativo per componente, usabili da uno o più RSU: non è un tetto personale)' },
   { causale: 'Sciopero', etichetta: 'Sciopero', nota: 'non retribuito: trattenuta in busta paga' },
 ];
+/* ASSEMBLEA, PERMESSO RSU, INCONTRO CONVOCATO DALL'ENTE (27/11/2026, chiarito dall'utente).
+   Art. 17 del CCNL FP 2024-2027: le 12 ore della lettera B sono per l'ASSEMBLEA
+   DEGLI OPERATORI; le 8 ore mensili della lettera A sono il mandato della RSU,
+   e un incontro con la Presidenza CHIESTO DALLA RSU sta lì. Se è L'ENTE a
+   convocare la RSU (tavolo, informazione, consultazione) è tempo di lavoro: non
+   scala nessun monte, causale «Riunione». Il 15/10 e il 25/11/2026 due
+   «Riunione RSU Presidenza» erano finite sulla causale dell'assemblea e
+   mangiavano le 12 ore. Questa funzione riconosce la nota che parla di un
+   incontro RSU, per avvisare prima di salvarla come assemblea. */
+export function sembraIncontroRsu(testo) {
+  const t = String(testo || '').toLowerCase();
+  if (!t.trim()) return false;
+  return /\brsu\b|presiden|direzion|direttor|incontro con|tavolo|contrattazion|consultazion/.test(t);
+}
+
+/* L'ANNO FORMATIVO che contiene una data (dal 1° settembre, s_config
+   presenze_assemblea_inizio_anno). Serve al riferimento del permesso RSU, che
+   il CCNL dà «in media per anno formativo» (art. 17 A c.3), non per anno
+   solare. `mesi` sono i mesi già cominciati alla data. */
+export function annoFormativo(dataIso, inizio = '09-01') {
+  const [mI, gI] = String(inizio || '09-01').split('-').map(Number);
+  const [y, m, g] = String(dataIso).slice(0, 10).split('-').map(Number);
+  const primo = m > mI || (m === mI && g >= gI) ? y : y - 1;
+  const pad = (n) => String(n).padStart(2, '0');
+  const da = `${primo}-${pad(mI)}-${pad(gI)}`;
+  const fine = new Date(Date.UTC(primo + 1, mI - 1, gI - 1));
+  const a = fine.toISOString().slice(0, 10);
+  const mesi = (y - primo) * 12 + (m - mI) + 1;
+  return { da, a, etichetta: `${primo}-${String(primo + 1).slice(2)}`, mesi: Math.min(Math.max(mesi, 1), 12) };
+}
+
 export function contaSindacali(extra) {
   return CONTATORI_SINDACALI.map((c) => {
     const righe = (extra || []).filter((e) => chiaveCausale(e.causale) === chiaveCausale(c.causale))

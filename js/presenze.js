@@ -33,7 +33,7 @@ import { MESI, mm2hm, eRipartizione, totaleOre, famigliaCausale, contaAttivita, 
   riscontroBusta, scadenzeFerie, CAUSALI_ASSENZA_GIORNO, CAUSALI_NON_SU_FESTIVO,
   righeDaRecuperare, proponiRighe, saldoPrimaDellaRichiesta, fotografiaBanca, bancaRichiesta, righeTestoBanca,
   chiusuraRecupero, notaRecupero, minutiRichiesta, totaleRigaGenerata, testoSaldoRichiesta,
-  CAUSALE_VISITA, contaSindacali, righeDellaRichiesta, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
+  CAUSALE_VISITA, contaSindacali, righeDellaRichiesta, sembraIncontroRsu, annoFormativo, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
 
 const CARTELLA_FOGLI = '2_AREE/Amministrazione/personale/fogli_presenze';
 const CARTELLA_RICHIESTE = '2_AREE/Amministrazione/personale/richieste_ferie_permessi';
@@ -46,8 +46,15 @@ const CAUSALI_BASE = ['Ore supplementari', 'Recupero', 'Ferie', 'Permesso', 'Mal
   'Visita medica', 'Sciopero'];
 /* il testo della voce in tendina, quando la causale da sola non dice abbastanza:
    il VALORE resta la causale identica allo storico (27/11/2026) */
-const VOCE_CAUSALE = { 'Riunione sindacale': 'Riunione sindacale — assemblea, 12 h retribuite per anno formativo',
+const VOCE_CAUSALE = { 'Riunione sindacale': 'Riunione sindacale — solo assemblea dei lavoratori (art. 17 B, 12 h per anno formativo)',
+  'Permesso sindacale RSU': 'Permesso sindacale RSU — mandato RSU, anche incontri con la Presidenza chiesti dalla RSU (art. 17 A)',
+  'Riunione': 'Riunione — di lavoro, anche incontro con la RSU convocato dall’ente (non scala niente)',
   'Sciopero': 'Sciopero — non retribuito' };
+/* il messaggio quando un incontro RSU sta per finire sull'assemblea (27/11/2026) */
+const AVVISO_ASSEMBLEA_RSU = 'Le note parlano di un incontro RSU, ma «Riunione sindacale» è solo l’ASSEMBLEA dei lavoratori (art. 17 B, 12 ore l’anno formativo).\n\n'
+  + '• Incontro con la Presidenza CHIESTO dalla RSU, o riunione della RSU → «Permesso sindacale RSU» (art. 17 A).\n'
+  + '• Incontro CONVOCATO dall’ente → è orario di lavoro: «Riunione», non scala niente.\n\n'
+  + 'Registro lo stesso come assemblea?';
 
 /* I tipi di richiesta e il monte da cui attingono.
    ⚠️ I DUE MONTI SINDACALI SONO DISTINTI (precisato dall'utente il 22/09/2026):
@@ -56,12 +63,14 @@ const VOCE_CAUSALE = { 'Riunione sindacale': 'Riunione sindacale — assemblea, 
 const TIPI_RICHIESTA = [
   { tipo: 'ferie', etichetta: 'Ferie', monte: 'ferie', causale: 'Ferie' },
   { tipo: 'permesso', etichetta: 'Permesso', monte: 'permessi', causale: 'Permesso' },
-  { tipo: 'permesso_rsu', etichetta: 'Permesso sindacale RSU', monte: 'permessi_rsu', causale: 'Permesso sindacale RSU' },
+  /* art. 17 A: il mandato della RSU, compresi gli incontri con la Presidenza CHIESTI dalla RSU.
+     Se l'incontro lo convoca l'ente è orario di lavoro e non serve nessuna richiesta (27/11/2026). */
+  { tipo: 'permesso_rsu', etichetta: 'Permesso sindacale RSU (mandato, riunioni RSU, incontri chiesti dalla RSU)', monte: 'permessi_rsu', causale: 'Permesso sindacale RSU' },
   /* ASSEMBLEA SINDACALE (02/11/2026, decisione dell'utente): è la «Riunione sindacale» di sempre, con la
      sua causale invariata. 12 ore retribuite per ANNO FORMATIVO dal 1° settembre (art. 17 B CCNL FP;
      contatore nel database, s_assemblea_ore). Già autorizzata quando si tiene: la richiesta nasce
      approvata, senza nulla osta, e il lavoratore comunica solo se partecipa. */
-  { tipo: 'riunione_sindacale', etichetta: 'Assemblea sindacale (riunione sindacale)', monte: 'permessi_sindacali', causale: 'Riunione sindacale' },
+  { tipo: 'riunione_sindacale', etichetta: 'Assemblea sindacale dei lavoratori (riunione sindacale)', monte: 'permessi_sindacali', causale: 'Riunione sindacale' },
   { tipo: 'legge104', etichetta: 'Permesso legge 104/92', monte: 'legge104', causale: 'Permessi legge 104/92' },
   { tipo: 'recupero', etichetta: 'Recupero', monte: 'banca_ore', causale: 'Recupero' },
   /* VISITA MEDICA (22/10/2026, art. 45 c.4 del CCNL): 18 ore l'anno, in proporzione all'orario per il
@@ -124,12 +133,11 @@ const etichettaMonte = (m) => (MONTI.find((x) => x.monte === m)?.etichetta || m 
 /* I monti sindacali, contati a parte l'uno dall'altro nella scheda Ferie */
 const MONTI_SINDACALI = ['permessi_rsu', 'permessi_sindacali'];
 const causaliDelMonte = (m) => TIPI_RICHIESTA.filter((x) => x.monte === m).map((x) => x.causale);
-/* mesi già cominciati dell'anno: serve al solo confronto INDICATIVO col
+/* mesi già cominciati dell'anno formativo (annoFormativo, presenze-doc.js): servono al solo confronto INDICATIVO col
    riferimento di 8 ore al mese. ⚠️ Non è il calcolo di un residuo, e non deve
    diventarlo: il monte RSU non è un tetto individuale — può essere aumentato e
    si attinge anche alle ore non usate dagli altri RSU (regola dell'utente,
    22/09/2026). Un «ore rimaste» qui sarebbe un numero falso. */
-const mesiTrascorsi = (anno) => (anno === new Date().getFullYear() ? new Date().getMonth() + 1 : 12);
 const AUT = {
   da_richiedere: ['dt-senzadata', 'da richiedere'],
   richiesta: ['dt-senzadata', 'dal Direttore'],
@@ -197,7 +205,8 @@ async function caricaBase() {
   const [{ data: cfg }, { data: dd }] = await Promise.all([
     sb.from('s_config').select('chiave, valore').in('chiave', ['direttore_email', 'direttore_nome', 'direttore_firma_id',
       'segreteria_firma_id', 'segreteria_firma_nome',
-      'presenze_rsu_ore_mensili_indicative', 'presenze_rsu_nota_monte', 'amministrazione_email', 'amministrazione_nome']),
+      'presenze_rsu_ore_mensili_indicative', 'presenze_rsu_nota_monte', 'presenze_assemblea_inizio_anno',
+      'amministrazione_email', 'amministrazione_nome']),
     sb.from('s_ferie_richieste').select('dipendente'),
   ]);
   conf = Object.fromEntries((cfg || []).map((r) => [r.chiave, r.valore]));
@@ -756,7 +765,9 @@ async function renderContatori(hostArg) {
     </div>
     <p class="hint">Sono <strong>assenze</strong>, non dettaglio delle ore lavorate: si contano a parte, dalle righe di banca ore del periodo scelto.
       Si registrano come movimento con la loro causale, oppure scrivendo «Sciopero» nella nota della giornata (con la giornata intera
-      il movimento si crea da solo). Il contatore delle 12 ore di assemblea dell'anno formativo è nella scheda Ferie e permessi.</p>
+      il movimento si crea da solo). Il contatore delle 12 ore di assemblea dell'anno formativo è nella scheda Ferie e permessi.
+      ⚠️ Un <strong>incontro della RSU con la Presidenza</strong> non è assemblea: se l’ha chiesto la RSU è «Permesso sindacale RSU»,
+      se l’ha convocato l’ente è orario di lavoro («Riunione»).</p>
     ${perProgetto.length ? `<h4 style="margin:14px 0 6px">Per progetto</h4>
     <div class="table-wrap">
       <table class="tbl">
@@ -1023,6 +1034,7 @@ async function formMovimento(e, causaleProposta, proposta) {
     const recuperatoIl = recuperato ? ($('#mv-recdata').value || null) : (suppl ? null : e?.recuperato_il || null);
     /* «recuperata» è un fatto: senza la data del recupero non si registra */
     if (suppl && recuperato && !recuperatoIl) return toast('Per segnarla «già recuperata» serve la data del recupero. Se è ancora da recuperare, togli la spunta.', 'err');
+    if (causale === 'Riunione sindacale' && sembraIncontroRsu($('#mv-note').value) && !confirm(AVVISO_ASSEMBLEA_RSU)) return;
     const festaMv = CAUSALI_NON_SU_FESTIVO.includes(causale) ? festivoDi($('#mv-data').value) : null;
     if (festaMv && !confirm(`Il ${dataIt($('#mv-data').value)} è festivo (${festaMv}): in busta paga è una festività goduta, non «${causale}». Registro lo stesso?`)) return;
     attendi(btn, true);
@@ -1092,16 +1104,23 @@ async function renderFerie(hostArg) {
      i monti contrattuali non sono agli atti: si mostra il consumato, non il
      residuo (vedi scadenze_ufficio). */
   const annoOra = new Date().getFullYear();
+  /* i monti sindacali si contano sull'ANNO FORMATIVO (art. 17 A c.3: «8 ore mensili in media per anno
+     formativo»; 17 B: 12 ore annue, anno formativo per scelta dell'utente), le visite mediche sull'anno
+     solare: si legge l'intervallo che copre tutti e due e si filtra qui (27/11/2026) */
+  const af = annoFormativo(oggiIso(), conf.presenze_assemblea_inizio_anno || '09-01');
   const tutteSindacali = MONTI_SINDACALI.flatMap(causaliDelMonte);
+  const leggiDa = af.da < `${annoOra}-01-01` ? af.da : `${annoOra}-01-01`;
+  const leggiA = af.a > `${annoOra}-12-31` ? af.a : `${annoOra}-12-31`;
   const { data: righeSind, error: errSind } = await sb.from('s_presenze_extra')
     .select('data, causale, ore_min')
     .eq('dipendente', dipendente)
     .in('causale', [...tutteSindacali, CAUSALE_VISITA])
-    .gte('data', `${annoOra}-01-01`).lte('data', `${annoOra}-12-31`);
+    .gte('data', leggiDa).lte('data', leggiA);
   if (errSind) toast("Non sono riuscito a leggere le ore sindacali usate nell'anno: il riepilogo non compare.", 'err');
+  const righeVisite = (righeSind || []).filter((x) => x.data >= `${annoOra}-01-01` && x.data <= `${annoOra}-12-31`);
   const perMonte = MONTI_SINDACALI.map((m) => {
     const cs = causaliDelMonte(m);
-    const righe = (righeSind || []).filter((x) => cs.includes(x.causale));
+    const righe = (righeSind || []).filter((x) => cs.includes(x.causale) && x.data >= af.da && x.data <= af.a);
     const dettaglio = {};
     for (const x of righe) dettaglio[x.causale] = (dettaglio[x.causale] || 0) + (x.ore_min || 0);
     return { monte: m, tot: righe.reduce((s, x) => s + (x.ore_min || 0), 0), dettaglio };
@@ -1110,7 +1129,7 @@ async function renderFerie(hostArg) {
   let visite = null;
   if (!errSind && !state.soloDirettore) {
     const { data: orari, error: errO } = await sb.from('s_presenze_orari').select('*').eq('dipendente', dipendente);
-    if (!errO) visite = contatoreVisite(righeSind, annoOra, null, tettoVisite(orarioValido(orari || [], oggiIso())));
+    if (!errO) visite = contatoreVisite(righeVisite, annoOra, null, tettoVisite(orarioValido(orari || [], oggiIso())));
   }
 
   /* l'assemblea sindacale: 12 ore per anno formativo, dal database (02/11/2026) */
@@ -1125,17 +1144,19 @@ async function renderFerie(hostArg) {
     ${saldi}
     ${perMonte.length ? `<div class="dt-quadro" style="margin-bottom:10px">
       ${perMonte.map((x) => `<div class="dt-quadro-riga">
-        <span class="dt-quadro-req">${esc(etichettaMonte(x.monte))} usati nel ${annoOra}</span>
+        <span class="dt-quadro-req">${esc(etichettaMonte(x.monte))} usati nell’anno formativo ${esc(af.etichetta)}</span>
         <span class="dt-cella"><strong>${mm2hm(x.tot)}</strong></span></div>
         ${Object.keys(x.dettaglio).length > 1 ? `<p class="hint" style="margin:2px 0 6px">${
           Object.entries(x.dettaglio).map(([c, m]) => `${esc(c)}: ${mm2hm(m)}`).join(' · ')}</p>` : ''}`).join('')}
-      <p class="hint" style="margin:4px 0 0">Ore di ${esc(dipendente)}, contate dalle righe di banca ore.
-        I <strong>permessi RSU</strong> e i <strong>permessi sindacali</strong> sono due monti distinti, e
-        nessuno dei due scala i permessi retribuiti del contratto.</p>
+      <p class="hint" style="margin:4px 0 0">Ore di ${esc(dipendente)} dal ${dataIt(af.da)} al ${dataIt(af.a)}, contate dalle righe di banca ore.
+        I <strong>permessi RSU</strong> (mandato della RSU, art. 17 A: riunioni della RSU e incontri con la Presidenza
+        <em>chiesti dalla RSU</em>) e l’<strong>assemblea dei lavoratori</strong> (art. 17 B, causale «Riunione sindacale»)
+        sono due monti distinti, e nessuno dei due scala i permessi retribuiti del contratto. Un incontro con la RSU
+        <em>convocato dall’ente</em> è orario di lavoro: causale «Riunione», non sta su nessuno dei due.</p>
       ${conf.presenze_rsu_ore_mensili_indicative ? `<p class="hint" style="margin:4px 0 0">
-        <strong>Riferimento indicativo</strong>: circa ${esc(conf.presenze_rsu_ore_mensili_indicative)} ore al mese
-        per i permessi RSU — ${mesiTrascorsi(annoOra)} mes${mesiTrascorsi(annoOra) === 1 ? 'e' : 'i'} dell'anno
-        farebbero <strong>~${mm2hm(Number(conf.presenze_rsu_ore_mensili_indicative) * 60 * mesiTrascorsi(annoOra))}</strong>.
+        <strong>Riferimento indicativo</strong>: ${esc(conf.presenze_rsu_ore_mensili_indicative)} ore al mese in media
+        per anno formativo per ogni componente (art. 17 A c.3) — ${af.mesi} mes${af.mesi === 1 ? 'e' : 'i'} dell’anno formativo
+        farebbero <strong>~${mm2hm(Number(conf.presenze_rsu_ore_mensili_indicative) * 60 * af.mesi)}</strong>.
         ⚠️ <strong>Non è un tetto</strong>: le ore possono essere aumentate e si possono usare quelle non
         utilizzate dagli altri RSU — il monte è del gruppo, non della persona. Per questo qui non compare
         nessun «residuo»: sarebbe un numero falso.</p>` : ''}
@@ -1780,6 +1801,7 @@ function formRichiesta() {
     let assembleaFoto = null;
     if (assemblea) {
       if (!$('#fr-ore').value) return toast('Scrivi quante ore (o dalle/alle): servono al contatore delle 12 ore di assemblea.', 'err');
+      if (sembraIncontroRsu($('#fr-motivo').value) && !confirm(AVVISO_ASSEMBLEA_RSU)) return;
       const a = await leggiAssemblea($('#fr-dip').value, $('#fr-da').value);
       if (!a && !confirm('Non sono riuscito a leggere le ore di assemblea già usate: registro la partecipazione senza contatore?')) return;
       const chiesta = minutiBozza() || 0;
