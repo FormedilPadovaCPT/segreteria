@@ -33,7 +33,7 @@ import { MESI, mm2hm, eRipartizione, totaleOre, famigliaCausale, contaAttivita, 
   riscontroBusta, scadenzeFerie, CAUSALI_ASSENZA_GIORNO, CAUSALI_NON_SU_FESTIVO,
   righeDaRecuperare, proponiRighe, saldoPrimaDellaRichiesta, fotografiaBanca, bancaRichiesta, righeTestoBanca,
   chiusuraRecupero, notaRecupero, minutiRichiesta, totaleRigaGenerata, testoSaldoRichiesta,
-  CAUSALE_VISITA, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
+  CAUSALE_VISITA, contaSindacali, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
 
 const CARTELLA_FOGLI = '2_AREE/Amministrazione/personale/fogli_presenze';
 const CARTELLA_RICHIESTE = '2_AREE/Amministrazione/personale/richieste_ferie_permessi';
@@ -43,7 +43,11 @@ const CARTELLA_RICHIESTE = '2_AREE/Amministrazione/personale/richieste_ferie_per
    scala il monte RSU: non si accorpano (chiesto dall'utente il 22/09/2026). */
 const CAUSALI_BASE = ['Ore supplementari', 'Recupero', 'Ferie', 'Permesso', 'Malattia', 'Riunione', 'Formazione',
   'Permesso sindacale RSU', 'Riunione sindacale', 'Permessi legge 104/92', 'Festività', 'Ex festività', 'ROL',
-  'Visita medica'];
+  'Visita medica', 'Sciopero'];
+/* il testo della voce in tendina, quando la causale da sola non dice abbastanza:
+   il VALORE resta la causale identica allo storico (27/11/2026) */
+const VOCE_CAUSALE = { 'Riunione sindacale': 'Riunione sindacale — assemblea, 12 h retribuite per anno formativo',
+  'Sciopero': 'Sciopero — non retribuito' };
 
 /* I tipi di richiesta e il monte da cui attingono.
    ⚠️ I DUE MONTI SINDACALI SONO DISTINTI (precisato dall'utente il 22/09/2026):
@@ -667,14 +671,15 @@ async function datiContatori() {
     if (error) throw error;
     nomiProgetti = Object.fromEntries((pr || []).map((x) => [x.id, x.desc_breve || x.titolo]));
   }
-  return contaAttivita({ extra, presenze: presenze.filter((p) => giorni.has(p.data)), collegamenti, nomiProgetti });
+  return { attivita: contaAttivita({ extra, presenze: presenze.filter((p) => giorni.has(p.data)), collegamenti, nomiProgetti }),
+    sindacali: contaSindacali(extra) };
 }
 
 async function renderContatori(hostArg) {
   const host = hostArg || $('#pz-corpo');
   host.innerHTML = '<p class="empty">Un istante…</p>';
-  let attivita;
-  try { attivita = await datiContatori(); }
+  let attivita, sindacali;
+  try { ({ attivita, sindacali } = await datiContatori()); }
   catch {
     host.innerHTML = '<p class="empty">⚠ Non sono riuscito a leggere le ore del periodo: nessun contatore calcolato. Riprova.</p>';
     return;
@@ -730,6 +735,25 @@ async function renderContatori(hostArg) {
         }).join('') || '<tr><td colspan="4" class="empty">Nessuna attività nel periodo.</td></tr>'}</tbody>
       </table>
     </div>
+    <h4 style="margin:14px 0 6px">Ore sindacali e sciopero</h4>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead><tr><th>Voce</th><th>Ore</th><th>Giornate</th></tr></thead>
+        <tbody>${sindacali.map((x) => {
+          const aperta = contAperte.has(`sind|${x.causale}`);
+          const righe = aperta ? x.righe.map((r) => `<tr class="ct-riga" data-id="${r.id}" style="background:var(--bg-soft, #fafafa);cursor:pointer">
+              <td style="padding-left:22px">${contTutti ? `<span class="hint">${esc(r.dipendente)}</span> · ` : ''}${dataIt(r.data)}
+                <span class="hint">${esc(r.note || '')}</span></td>
+              <td><strong>${mm2hm(r.ore_min)}</strong></td><td></td></tr>`).join('') : '';
+          return `<tr class="ct-sind" data-c="${esc(x.causale)}" style="cursor:pointer">
+              <td>${x.righe.length ? (aperta ? '▾' : '▸') : '·'} <strong>${esc(x.etichetta)}</strong><br><span class="hint">${esc(x.nota)}</span></td>
+              <td><strong>${mm2hm(x.totMin)}</strong></td><td>${x.giorni}</td></tr>${righe}`;
+        }).join('')}</tbody>
+      </table>
+    </div>
+    <p class="hint">Sono <strong>assenze</strong>, non dettaglio delle ore lavorate: si contano a parte, dalle righe di banca ore del periodo scelto.
+      Si registrano come movimento con la loro causale, oppure scrivendo «Sciopero» nella nota della giornata (con la giornata intera
+      il movimento si crea da solo). Il contatore delle 12 ore di assemblea dell'anno formativo è nella scheda Ferie e permessi.</p>
     ${perProgetto.length ? `<h4 style="margin:14px 0 6px">Per progetto</h4>
     <div class="table-wrap">
       <table class="tbl">
@@ -755,6 +779,11 @@ async function renderContatori(hostArg) {
   });
   $('#ct-tutti').addEventListener('change', (e) => { contTutti = e.target.checked; ricarica(); });
   $('#ct-nuovo').addEventListener('click', () => formMovimento(null, 'Riunione'));
+  host.querySelectorAll('tr.ct-sind').forEach((tr) => tr.addEventListener('click', () => {
+    const k = `sind|${tr.dataset.c}`;
+    if (contAperte.has(k)) contAperte.delete(k); else contAperte.add(k);
+    ricarica();
+  }));
   host.querySelectorAll('tr.ct-att').forEach((tr) => tr.addEventListener('click', () => {
     const c = attivita[Number(tr.dataset.i)].causale;
     if (contAperte.has(c)) contAperte.delete(c); else contAperte.add(c);
@@ -894,7 +923,7 @@ async function formMovimento(e, causaleProposta, proposta) {
     </div>
     <div class="field"><label>Causale *</label>
       <select id="mv-causale-sel">
-        ${causali.map((c) => `<option value="${esc(c)}" ${c === corrente ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+        ${causali.map((c) => `<option value="${esc(c)}" ${c === corrente ? 'selected' : ''}>${esc(VOCE_CAUSALE[c] || c)}</option>`).join('')}
         <option value="__altra__" ${!inLista ? 'selected' : ''}>Altra causale…</option>
       </select></div>
     <div class="field ${inLista ? 'hidden' : ''}" id="mv-causale-libera-box"><label>Causale (testo libero)</label>

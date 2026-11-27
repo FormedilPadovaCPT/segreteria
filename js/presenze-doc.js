@@ -282,7 +282,7 @@ function sezioneCausali(c, titolo, sottotitolo, righeTutte, etichettaTotale, eDe
 
 const BANCA = /suppl|straord/i;
 const BANCA_ESATTE = /^(recupero|pagato)$/i;
-const ASSENZE = /^(ferie|permesso|malattia|festivit[aà]|ex[ -]?festivit[aà]|rol|permessi legge 104\/92|permesso sindacale rsu|riunione sindacale|visita medica)$/i;
+const ASSENZE = /^(ferie|permesso|malattia|festivit[aà]|ex[ -]?festivit[aà]|rol|permessi legge 104\/92|permesso sindacale rsu|riunione sindacale|visita medica|sciopero)$/i;
 
 /* 'banca' | 'assenza' | 'dettaglio' */
 export function famigliaCausale(causale) {
@@ -358,6 +358,30 @@ export function contaAttivita({ extra, presenze, collegamenti = [], nomiProgetti
       avvisi: g.righe.filter((r) => r.avvisi.some((a) => a !== 'senza-presenze')).length,
     };
   }).sort((a, b) => b.totMin - a.totMin || a.causale.localeCompare(b.causale));
+}
+
+/* Le ORE SINDACALI E LO SCIOPERO nei contatori (27/11/2026, chiesto dall'utente).
+   Sono assenze, non dettaglio di ore lavorate, quindi contaAttivita non le vede:
+   qui si contano a parte, dalle righe vere di banca ore, e si elencano SEMPRE
+   tutte e tre (anche a zero), perché chi apre i contatori veda che esistono.
+   ⚠️ Le causali restano identiche allo storico: «Riunione sindacale» è
+   l'assemblea dell'art. 17 B (12 ore retribuite per anno formativo, il cui
+   contatore vero sta nella scheda Ferie, s_assemblea_ore); il permesso RSU ha il
+   suo monte; lo sciopero non è retribuito. Si mostra il consumato del periodo
+   scelto, mai un residuo. */
+export const CONTATORI_SINDACALI = [
+  { causale: 'Riunione sindacale', etichetta: 'Assemblea sindacale (riunione sindacale)',
+    nota: 'retribuita, 12 ore per anno formativo (art. 17 B CCNL): il contatore delle 12 ore è nella scheda Ferie e permessi' },
+  { causale: 'Permesso sindacale RSU', etichetta: 'Permesso sindacale RSU', nota: 'monte del gruppo RSU, circa 8 ore mensili: non è un tetto' },
+  { causale: 'Sciopero', etichetta: 'Sciopero', nota: 'non retribuito: trattenuta in busta paga' },
+];
+export function contaSindacali(extra) {
+  return CONTATORI_SINDACALI.map((c) => {
+    const righe = (extra || []).filter((e) => chiaveCausale(e.causale) === chiaveCausale(c.causale))
+      .sort((p, q) => (p.data < q.data ? -1 : p.data > q.data ? 1 : (p.id || 0) - (q.id || 0)));
+    return { ...c, totMin: righe.reduce((s, r) => s + (r.ore_min || 0), 0),
+      giorni: new Set(righe.map((r) => `${r.dipendente}|${r.data}`)).size, righe };
+  });
 }
 
 /* Le stesse righe viste dal lato dei PROGETTI (02/10/2026): ore con la quota
@@ -1231,13 +1255,17 @@ export function causaleDaNota(nota) {
   if (/^malattia\b/.test(n)) return 'Malattia';
   if (/^recupero\b/.test(n)) return 'Recupero';
   if (/^rol\b/.test(n)) return 'ROL';
+  if (/^sciopero\b/.test(n)) return 'Sciopero';
   return null;
 }
 
 /* le causali che scalano un saldo (un monte o la banca ore) e quindi vanno sia
    nella griglia sia in banca ore. Malattia e festività stanno nella sola griglia:
-   non scalano niente, e pretenderle in banca ore darebbe solo falsi allarmi. */
-export const CAUSALI_ASSENZA_GIORNO = ['Ferie', 'Ex festività', 'Permesso', 'ROL', 'Recupero', 'Visita medica'];
+   non scalano niente, e pretenderle in banca ore darebbe solo falsi allarmi.
+   SCIOPERO (27/11/2026, chiesto dall'utente) non scala un monte ma è una
+   trattenuta in busta: l'Amministrazione deve conoscerne le ore, quindi sta in
+   tutte e due come le altre assenze. */
+export const CAUSALI_ASSENZA_GIORNO = ['Ferie', 'Ex festività', 'Permesso', 'ROL', 'Recupero', 'Visita medica', 'Sciopero'];
 export const CAUSALI_NON_SU_FESTIVO = ['Ferie', 'Ex festività', 'Permesso', 'ROL', 'Visita medica'];
 
 /* Le incongruenze di un mese fra griglia presenze e banca ore.

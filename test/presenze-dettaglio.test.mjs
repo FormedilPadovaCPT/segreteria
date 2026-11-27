@@ -98,3 +98,25 @@ test('il CSV si apre in Excel italiano: punto e virgola, virgola decimale, testo
   assert.match(testa, /;Progetto;Note;Avvisi$/);
   assert.match(riga, /^Riunione;14\/04\/2026;1:30;1,50;8:00;;;"Commissione; sicurezza";$/);
 });
+
+// SCIOPERO e ore sindacali nei contatori (27/11/2026, chiesto dall'utente)
+import { contaSindacali, CONTATORI_SINDACALI, causaleDaNota, CAUSALI_ASSENZA_GIORNO } from '../js/presenze-doc.js';
+
+test('lo sciopero è un\'assenza, si riconosce dalla nota e va anche in banca ore', () => {
+  assert.equal(famigliaCausale('Sciopero'), 'assenza');
+  assert.equal(causaleDaNota('Sciopero generale'), 'Sciopero');
+  assert.ok(CAUSALI_ASSENZA_GIORNO.includes('Sciopero'));
+});
+
+test('i contatori sindacali elencano sempre assemblea, permesso RSU e sciopero, anche a zero', () => {
+  const extra = [ex(1, '2026-11-10', 'Riunione sindacale', 180), ex(2, '2026-11-25', 'Riunione sindacale', 60),
+    ex(3, '2026-11-20', 'Sciopero', 480), ex(4, '2026-11-20', 'Riunione', 60)];
+  const c = contaSindacali(extra);
+  assert.deepEqual(c.map((x) => x.causale), CONTATORI_SINDACALI.map((x) => x.causale));
+  assert.equal(c[0].totMin, 240);
+  assert.equal(c[0].giorni, 2);
+  assert.equal(c[1].totMin, 0);
+  assert.equal(c[2].totMin, 480);
+  // la riunione di lavoro resta fuori: è dettaglio, non assemblea
+  assert.ok(!c.some((x) => x.righe.some((r) => r.causale === 'Riunione')));
+});
