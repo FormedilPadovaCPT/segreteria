@@ -391,6 +391,38 @@ export function sembraIncontroRsu(testo) {
   return /\brsu\b|presiden|direzion|direttor|incontro con|tavolo|contrattazion|consultazion/.test(t);
 }
 
+/* GLI INCONTRI RSU CON LA PRESIDENZA, VISTI A PARTE (27/11/2026, chiesto dall'utente).
+   Il segno è la colonna s_presenze_extra.incontro_rsu, non la nota: la nota serve solo
+   a PROPORRE la spunta su una riga nuova. La causale dice chi l'ha voluto (art. 17 CCNL):
+   «Riunione» = convocato dall'ente, orario di lavoro; «Permesso sindacale RSU» = chiesto
+   dalla RSU. Su «Riunione sindacale» (l'assemblea) un incontro non dovrebbe stare. */
+export const CAUSALI_INCONTRO_RSU = ['Riunione', 'Permesso sindacale RSU', 'Riunione sindacale'];
+export function sembraConPresidenza(testo) {
+  return /presiden|direzion|direttor|tavolo|contrattazion|consultazion|incontro con/.test(String(testo || '').toLowerCase());
+}
+export function notaIncontroRsu(testo) {
+  return /\brsu\b/.test(String(testo || '').toLowerCase()) && sembraConPresidenza(testo);
+}
+const CHI_INCONTRO = {
+  'Riunione': 'convocato dall’ente — orario di lavoro',
+  'Permesso sindacale RSU': 'chiesto dalla RSU — permesso RSU',
+  'Riunione sindacale': '⚠ registrato come assemblea: va corretto',
+};
+export function chiIncontro(causale) { return CHI_INCONTRO[causale] || causale; }
+export function contaIncontriRsu(extra) {
+  const righe = (extra || []).filter((e) => e.incontro_rsu)
+    .sort((p, q) => (p.data < q.data ? -1 : p.data > q.data ? 1 : (p.id || 0) - (q.id || 0)))
+    .map((e) => ({ ...e, chi: chiIncontro(e.causale) }));
+  const perChi = {};
+  for (const r of righe) {
+    const k = r.causale;
+    perChi[k] ||= { causale: k, chi: r.chi, totMin: 0, n: 0 };
+    perChi[k].totMin += r.ore_min || 0;
+    perChi[k].n += 1;
+  }
+  return { righe, perChi: Object.values(perChi), totMin: righe.reduce((s2, r) => s2 + (r.ore_min || 0), 0) };
+}
+
 /* L'ANNO FORMATIVO che contiene una data (dal 1° settembre, s_config
    presenze_assemblea_inizio_anno). Serve al riferimento del permesso RSU, che
    il CCNL dà «in media per anno formativo» (art. 17 A c.3), non per anno

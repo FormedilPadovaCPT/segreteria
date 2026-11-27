@@ -33,7 +33,8 @@ import { MESI, mm2hm, eRipartizione, totaleOre, famigliaCausale, contaAttivita, 
   riscontroBusta, scadenzeFerie, CAUSALI_ASSENZA_GIORNO, CAUSALI_NON_SU_FESTIVO,
   righeDaRecuperare, proponiRighe, saldoPrimaDellaRichiesta, fotografiaBanca, bancaRichiesta, righeTestoBanca,
   chiusuraRecupero, notaRecupero, minutiRichiesta, totaleRigaGenerata, testoSaldoRichiesta,
-  CAUSALE_VISITA, contaSindacali, righeDellaRichiesta, sembraIncontroRsu, annoFormativo, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
+  CAUSALE_VISITA, contaSindacali, righeDellaRichiesta, sembraIncontroRsu, annoFormativo,
+  CAUSALI_INCONTRO_RSU, sembraConPresidenza, notaIncontroRsu, contaIncontriRsu, contatoreVisite, ripartisciVisita, righeTestoVisita, tettoVisite, testoTetto } from './presenze-doc.js';
 
 const CARTELLA_FOGLI = '2_AREE/Amministrazione/personale/fogli_presenze';
 const CARTELLA_RICHIESTE = '2_AREE/Amministrazione/personale/richieste_ferie_permessi';
@@ -662,7 +663,7 @@ async function leggiTutte(costruisci) {
 async function datiContatori() {
   const filtra = (q) => (contTutti ? q : q.eq('dipendente', dipendente));
   const extra = await leggiTutte(() => filtra(sb.from('s_presenze_extra')
-    .select('id, dipendente, data, causale, ore_min, pagato, recuperato, note'))
+    .select('id, dipendente, data, causale, ore_min, pagato, recuperato, note, incontro_rsu'))
     .gte('data', contDa).lte('data', contA).order('data').order('id'));
   const giorni = new Set(extra.filter((e) => famigliaCausale(e.causale) === 'dettaglio').map((e) => e.data));
   const presenze = giorni.size ? await leggiTutte(() => filtra(sb.from('s_presenze')
@@ -684,14 +685,14 @@ async function datiContatori() {
     nomiProgetti = Object.fromEntries((pr || []).map((x) => [x.id, x.desc_breve || x.titolo]));
   }
   return { attivita: contaAttivita({ extra, presenze: presenze.filter((p) => giorni.has(p.data)), collegamenti, nomiProgetti }),
-    sindacali: contaSindacali(extra) };
+    sindacali: contaSindacali(extra), incontri: contaIncontriRsu(extra) };
 }
 
 async function renderContatori(hostArg) {
   const host = hostArg || $('#pz-corpo');
   host.innerHTML = '<p class="empty">Un istante…</p>';
-  let attivita, sindacali;
-  try { ({ attivita, sindacali } = await datiContatori()); }
+  let attivita, sindacali, incontri;
+  try { ({ attivita, sindacali, incontri } = await datiContatori()); }
   catch {
     host.innerHTML = '<p class="empty">⚠ Non sono riuscito a leggere le ore del periodo: nessun contatore calcolato. Riprova.</p>';
     return;
@@ -768,6 +769,25 @@ async function renderContatori(hostArg) {
       il movimento si crea da solo). Il contatore delle 12 ore di assemblea dell'anno formativo è nella scheda Ferie e permessi.
       ⚠️ Un <strong>incontro della RSU con la Presidenza</strong> non è assemblea: se l’ha chiesto la RSU è «Permesso sindacale RSU»,
       se l’ha convocato l’ente è orario di lavoro («Riunione»).</p>
+    <h4 style="margin:14px 0 6px">Incontri RSU con la Presidenza</h4>
+    ${incontri.righe.length ? `<p style="margin:0 0 6px"><strong>${incontri.righe.length}</strong> incontr${incontri.righe.length === 1 ? 'o' : 'i'},
+      <strong>${mm2hm(incontri.totMin)}</strong>${incontri.perChi.length ? ' — ' + incontri.perChi.map((x) =>
+        `${esc(x.chi)}: ${x.n} (${mm2hm(x.totMin)})`).join(' · ') : ''}</p>` : ''}
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead><tr><th>Data</th><th>Ore</th><th>Chi l’ha voluto</th><th>Note</th></tr></thead>
+        <tbody>${incontri.righe.map((r) => `<tr class="ct-riga" data-id="${r.id}" style="cursor:pointer">
+            <td>${contTutti ? `<span class="hint">${esc(r.dipendente)}</span><br>` : ''}${dataIt(r.data)}</td>
+            <td><strong>${mm2hm(r.ore_min)}</strong></td>
+            <td${r.causale === 'Riunione sindacale' ? ' style="color:#a01f00"' : ''}>${esc(r.chi)}</td>
+            <td><span class="hint">${esc(r.note || '')}</span></td></tr>`).join('')
+          || '<tr><td colspan="4" class="empty">Nessun incontro RSU con la Presidenza nel periodo.</td></tr>'}</tbody>
+      </table>
+    </div>
+    <p class="hint">Le righe di banca ore con la spunta <strong>«🤝 Incontro RSU con la Presidenza»</strong>, comunque registrate:
+      con la causale «Riunione» se l’ha convocato l’ente (orario di lavoro), «Permesso sindacale RSU» se l’ha chiesto la RSU.
+      La spunta si mette nel movimento; su una riga nuova la propone l’app quando la nota parla di RSU e Presidenza.
+      Un clic sulla riga la apre.</p>
     ${perProgetto.length ? `<h4 style="margin:14px 0 6px">Per progetto</h4>
     <div class="table-wrap">
       <table class="tbl">
@@ -943,6 +963,9 @@ async function formMovimento(e, causaleProposta, proposta) {
     <div class="field ${inLista ? 'hidden' : ''}" id="mv-causale-libera-box"><label>Causale (testo libero)</label>
       <input id="mv-causale-libera" value="${inLista ? '' : esc(corrente)}" placeholder="es. Progettazione SPISAL (2027 …)"></div>
     <div class="field"><label>Note</label><input id="mv-note" value="${esc(e?.note || '')}"></div>
+    <label id="mv-incontro-box" style="display:flex;gap:6px;align-items:center;margin-top:2px;cursor:pointer">
+      <input type="checkbox" id="mv-incontro" ${e?.incontro_rsu ? 'checked' : ''} style="width:auto;margin:0">
+      🤝 Incontro RSU con la Presidenza <span class="hint">— compare nella tabella a parte dei contatori</span></label>
     <!-- La SCELTA (concordata col Direttore: si recupera o si paga) e il FATTO (è stata
          recuperata) sono due cose diverse: prima erano tre spunte in fila, e «Recuperata»
          veniva letta come «si recupera» (movimento del 07/09/2026). -->
@@ -989,10 +1012,15 @@ async function formMovimento(e, causaleProposta, proposta) {
     /* «Chiusa» vale solo per la banca ore: assenze e dettaglio non hanno partite aperte */
     const fam = String(causaleScelta() || '').trim() ? famigliaCausale(causaleScelta()) : 'banca';
     $('#mv-chiuso-box').style.display = fam === 'banca' ? 'flex' : 'none';
+    $('#mv-incontro-box').style.display = CAUSALI_INCONTRO_RSU.includes(String(causaleScelta() || '').trim()) ? 'flex' : 'none';
     $('#mv-compensa-box').style.display = suppl ? 'grid' : 'none';
     $('#mv-recu-box').style.visibility = suppl && modoScelto() === 'recupero' ? 'visible' : 'hidden';
   };
   document.querySelectorAll('input[name="mv-modo"]').forEach((r) => r.addEventListener('change', aggiornaCompensa));
+  /* su una riga NUOVA la spunta si propone dalla nota, finché non la tocca nessuno */
+  let incontroToccato = !!e;
+  $('#mv-incontro').addEventListener('change', () => { incontroToccato = true; });
+  $('#mv-note').addEventListener('input', () => { if (!incontroToccato) $('#mv-incontro').checked = notaIncontroRsu($('#mv-note').value); });
   const progScelti = () => [...document.querySelectorAll('.mv-prog-c:checked')].map((c) => Number(c.value));
   const aggiornaQuota = () => {
     const n = progScelti().length;
@@ -1034,7 +1062,8 @@ async function formMovimento(e, causaleProposta, proposta) {
     const recuperatoIl = recuperato ? ($('#mv-recdata').value || null) : (suppl ? null : e?.recuperato_il || null);
     /* «recuperata» è un fatto: senza la data del recupero non si registra */
     if (suppl && recuperato && !recuperatoIl) return toast('Per segnarla «già recuperata» serve la data del recupero. Se è ancora da recuperare, togli la spunta.', 'err');
-    if (causale === 'Riunione sindacale' && sembraIncontroRsu($('#mv-note').value) && !confirm(AVVISO_ASSEMBLEA_RSU)) return;
+    const incontroRsu = CAUSALI_INCONTRO_RSU.includes(causale) && $('#mv-incontro').checked;
+    if (causale === 'Riunione sindacale' && (incontroRsu || sembraIncontroRsu($('#mv-note').value)) && !confirm(AVVISO_ASSEMBLEA_RSU)) return;
     const festaMv = CAUSALI_NON_SU_FESTIVO.includes(causale) ? festivoDi($('#mv-data').value) : null;
     if (festaMv && !confirm(`Il ${dataIt($('#mv-data').value)} è festivo (${festaMv}): in busta paga è una festività goduta, non «${causale}». Registro lo stesso?`)) return;
     attendi(btn, true);
@@ -1043,6 +1072,7 @@ async function formMovimento(e, causaleProposta, proposta) {
          dipendenti» si apre anche quella di un altro (02/10/2026) */
       dipendente: e?.dipendente || dipendente, data: $('#mv-data').value, causale, ore_min: oreMin,
       note: $('#mv-note').value.trim() || null,
+      incontro_rsu: incontroRsu,
       /* il dettaglio non ha partite aperte: si salva sempre chiuso, così non
          compare mai fra i «conteggi aperti» della banca ore */
       pagato, recuperato, chiuso: famigliaCausale(causale) !== 'banca' ? true : $('#mv-chiuso').checked,
@@ -2199,6 +2229,7 @@ async function generaRighe(r, btn) {
     const { data: nuove, error: e2 } = await sb.from('s_presenze_extra').insert(righeExtra.map((g) => ({
       dipendente: r.dipendente, data: g.data, causale: g.causale, ore_min: g.ore_min,
       chiuso: famigliaCausale(g.causale) !== 'banca',
+      incontro_rsu: r.tipo === 'permesso_rsu' && g.causale === 'Permesso sindacale RSU' && sembraConPresidenza(r.motivo),
       note: g.causale === 'Recupero' ? (eVisita(r) ? `Richiesta n° ${r.id} — visita medica oltre il tetto di ore annue (art. 45 c.3-4)` : notaRecupero(r)) : `Richiesta n° ${r.id}`,
       aggiornato_da: state.email,
     }))).select('id');

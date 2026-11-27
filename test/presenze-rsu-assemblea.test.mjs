@@ -34,7 +34,7 @@ test('l’assemblea e il permesso RSU dicono quale delle due sono', () => {
 });
 
 test('prima di salvare un incontro RSU come assemblea si chiede conferma, nel movimento e nella richiesta', () => {
-  assert.match(presenze, /causale === 'Riunione sindacale' && sembraIncontroRsu\(\$\('#mv-note'\)\.value\) && !confirm\(AVVISO_ASSEMBLEA_RSU\)/);
+  assert.match(presenze, /causale === 'Riunione sindacale' && \(incontroRsu \|\| sembraIncontroRsu\(\$\('#mv-note'\)\.value\)\) && !confirm\(AVVISO_ASSEMBLEA_RSU\)/);
   assert.match(presenze, /sembraIncontroRsu\(\$\('#fr-motivo'\)\.value\) && !confirm\(AVVISO_ASSEMBLEA_RSU\)/);
 });
 
