@@ -154,8 +154,8 @@ serve(async (req) => {
     /* il registro dei codici visti (27/11/2026): dice quali imprese sono comparse
        con questa lista, per la pagina «Benvenuto nuove imprese». Un errore qui non
        annulla il caricamento, già fatto: lo si dice nella risposta. */
-    const { data: codici, error: eCod } = await sb.rpc('ceiv_codici_aggiorna', { p_data: dataLista })
-    const registro = eCod ? { errore: 'Registro dei codici non aggiornato: ' + eCod.message } : codici
+    const { data: codiciVisti, error: eCod } = await sb.rpc('ceiv_codici_aggiorna', { p_data: dataLista })
+    const registro = eCod ? { errore: 'Registro dei codici non aggiornato: ' + eCod.message } : codiciVisti
 
     /* la data della lista resta anche in configurazione */
     await sb.from('s_config').upsert({
