@@ -23,6 +23,8 @@
 
 import { RESA_STRUTTURATA, riassuntoStrutturato, sembraStrutturato } from './leggibili.js'
 import { VOCI_CANTIERE } from './cantiere-visita.js'
+// @ts-ignore modulo JS puro, senza tipi: la chiusura dell'ufficio nella ricevuta (28/11/2026)
+import { inChiusura, riquadroChiusura } from './chiusura.js'
 
 export const MITTENTE = 'cptpd@did.formedilpadova.it'
 export const NOME_MITTENTE = 'Formedil Padova – Area Sicurezza e Salute'
@@ -534,10 +536,13 @@ export function destinatariGradimento(tecnici: { email?: unknown }[], coordinato
    DATABASE (non da quel che ha scritto chi compila): la ricevuta deve dire a
    che cosa ci si è iscritti, senza diventare un testo scelto da chiunque */
 export type EventoRicevuta = { titolo: string; quando: string[]; sede: string | null }
-export function mailConferma(tipo: string, d: Dati, prog: number, evento: EventoRicevuta | null = null): { oggetto: string; html: string } {
+export function mailConferma(tipo: string, d: Dati, prog: number, evento: EventoRicevuta | null = null, adesso: Date = new Date()): { oggetto: string; html: string } {
   const label = TIPO_LABEL[tipo] || tipo
   const titolo = TITOLO_CONFERMA[tipo] || (label + ' ricevuta')
-  const quando = mailDataOra()
+  const quando = mailDataOra(adesso)
+  /* (28/11/2026) nei giorni della chiusura natalizia niente «a breve»: c'è il riquadro
+     della chiusura (chiusura.js). Non nel questionario, che non apre una pratica. */
+  const chiuso = tipo !== 'qst' && inChiusura(adesso)
 
   /* ⚠️ TESTO FISSO, senza niente di quel che ha scritto chi compila (revisione
      di sicurezza 13/09/2026). L'indirizzo lo sceglie lui: nome, ragione sociale
@@ -559,14 +564,14 @@ export function mailConferma(tipo: string, d: Dati, prog: number, evento: Evento
     : tipo === 'seg' ? `
       <p style="margin:0 0 12px">Gentile utente,</p>
       <p style="margin:0 0 12px">grazie per la collaborazione: abbiamo ricevuto la vostra Segnalazione Cantiere il <strong>${escHtml(quando)}</strong>.</p>
-      <p style="margin:0">Il nostro ufficio prenderà in carico la pratica nel più breve tempo possibile. Il nome di chi segnala resta riservato e non viene comunicato all'impresa.</p>${nonVoi}`
+      <p style="margin:0">Il nostro ufficio prenderà in carico la pratica${chiuso ? '' : ' nel più breve tempo possibile'}. Il nome di chi segnala resta riservato e non viene comunicato all'impresa.</p>${nonVoi}`
     : tipo === 'qst' ? `
       <p style="margin:0 0 12px">Gentile utente,</p>
       <p style="margin:0">grazie per il tempo dedicato al questionario, ricevuto il <strong>${escHtml(quando)}</strong>. Le vostre risposte ci aiutano a migliorare il servizio di sopralluogo.</p>${nonVoi}`
     : `
       <p style="margin:0 0 12px">Gentile utente,</p>
       <p style="margin:0 0 12px">abbiamo ricevuto la vostra ${cosa}<strong>${escHtml(label)}</strong> il <strong>${escHtml(quando)}</strong>.</p>
-      <p style="margin:0">Il nostro ufficio prenderà in carico la pratica e vi contatterà a breve. Per qualsiasi comunicazione citate il numero di ricevuta.</p>${nonVoi}`
+      <p style="margin:0">Il nostro ufficio prenderà in carico la pratica e vi contatterà${chiuso ? '' : ' a breve'}. Per qualsiasi comunicazione citate il numero di ricevuta.</p>${nonVoi}`
 
   const righe = `
   <tr><td style="background:${MAIL.ARANCIO};padding:24px 32px 22px">
@@ -582,6 +587,7 @@ export function mailConferma(tipo: string, d: Dati, prog: number, evento: Evento
   <tr><td style="padding:26px 32px 0;font-family:${MAIL.FONT};font-size:14.5px;color:${MAIL.INK};line-height:1.7">
     ${corpo}
   </td></tr>
+  ${chiuso ? riquadroChiusura(MAIL.ARANCIO, MAIL.FONT) : ''}
   ${tipo === 'isc' ? '' /* un corso o un convegno non è un servizio: la quota la dice il listino, non questa riga */ : `<tr><td style="padding:22px 32px 0">
     <table width="100%" cellpadding="0" cellspacing="0"><tr>
       <td style="background:#eaf3de;border-left:4px solid ${MAIL.VERDE};padding:13px 16px;font-family:${MAIL.FONT};font-size:13.5px;color:#3b6d11;line-height:1.6">
