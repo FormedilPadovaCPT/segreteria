@@ -164,6 +164,8 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
   /* colonne: confini verticali della griglia */
   const B = [SX, 148, 194, 240, 286, 332, 380, DX];   /* giorno|e1|u1|e2|u2|tot|note */
   /* altezza riga (29/10/2026): griglia, totale e saldi devono stare nella pagina 1.
+     (30/11/2026, scelta dell'utente: in pagina 1 solo la tabella del mese e la firma; i saldi
+     vanno in testa alla pagina 2, quindi si riserva solo lo spazio della firma.)
      Con 13,6 fissi i saldi di un mese da 31 giorni scivolavano da soli su una pagina
      quasi vuota, e i movimenti su una terza. Si stringe fino a 11, non oltre. */
   const nRighe = (() => {
@@ -173,8 +175,8 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
     for (let g = 1; g <= new Date(anno, mese, 0).getDate(); g++) n += Math.max(1, per[String(g).padStart(2, '0')] || 0);
     return n;
   })();
-  const riservaSaldi = ((saldi || []).length ? 40 + saldi.length * 14 : 0) + ALTEZZA_FIRMA;
-  const RH = Math.max(11, Math.min(13.6, (c.stato.y - 3 - 37.5 - riservaSaldi - 72) / nRighe));
+  const riservaFondo = ALTEZZA_FIRMA;
+  const RH = Math.max(11, Math.min(13.6, (c.stato.y - 3 - 37.5 - riservaFondo - 72) / nRighe));
   const biancoSporco = { r: 0.965, g: 0.965, b: 0.965 };
   const rgbOf = (o) => o; /* leggibilità */
 
@@ -263,6 +265,9 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
 
   /* la firma del dipendente, prima dei saldi (30/11/2026) */
   sezioneFirma(c, firmaImg);
+  /* pagina 1: solo tabella del mese e firma (30/11/2026). Saldi, movimenti e richieste non usate
+     cominciano a pagina 2; senza niente da aggiungere non si apre una pagina vuota. */
+  if ((saldi || []).length || (extra || []).length || (nonUsate || []).length) c.nuovaPagina();
   /* i saldi a fine mese, come il «RESIDUO TOT.» della busta (02/10/2026) */
   sezioneSaldi(c, `SALDI A FINE ${MESI[mese - 1].toUpperCase()} ${anno}`, saldi);
   /* ── pagina 2: il riepilogo per causale, come la stampa Access ── */

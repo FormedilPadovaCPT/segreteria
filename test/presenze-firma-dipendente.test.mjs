@@ -42,7 +42,9 @@ test('nel foglio presenze la firma sta prima dei saldi a fine mese, e la riga c�
   assert.match(corpo, /firma = null \}\)/);
   const iFirma = corpo.indexOf('sezioneFirma(c, firmaImg)'), iSaldi = corpo.indexOf('sezioneSaldi(c, `SALDI A FINE');
   assert.ok(iFirma > 0 && iSaldi > iFirma, 'sezioneFirma deve venire prima di sezioneSaldi');
-  assert.match(corpo, /riservaSaldi = [^;]*\+ ALTEZZA_FIRMA;/, 'lo spazio della firma è tenuto nella pagina 1');
+  assert.match(corpo, /riservaFondo = ALTEZZA_FIRMA;/, 'in pagina 1 si tiene solo lo spazio della firma');
+  const iPagina = corpo.indexOf('c.nuovaPagina();', iFirma);
+  assert.ok(iPagina > iFirma && iPagina < iSaldi, 'dopo la firma si va a pagina 2, e i saldi stanno lì');
   const sez = doc.slice(doc.indexOf('function sezioneFirma'), doc.indexOf('function sezioneFirma') + 700);
   assert.match(sez, /if \(firmaImg\) \{[\s\S]*drawImage\(firmaImg/);
   assert.match(sez, /drawText\('Firma del dipendente'/);
