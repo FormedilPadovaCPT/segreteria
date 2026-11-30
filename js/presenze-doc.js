@@ -49,9 +49,14 @@ const salva = async (doc) => new Uint8Array(await doc.save());
 /* La riga-ripartizione è quella della CAUSALE, scritta in maiuscolo come le assenze
    («PERMESSO SINDACALE RSU»); la riga della giornata può CITARE il permesso nella sua
    nota («Permesso sindacale RSU dalle 10 alle 12») e quella si somma, eccome. */
+/* (30/11/2026) La riga-ripartizione è SOLO quella con la nota uguale alla causale in maiuscolo,
+   come la scrive l'app («PERMESSO SINDACALE RSU», «RIUNIONE SINDACALE»). Prima bastava una nota
+   tutta maiuscola con «SINDACAL» o «RSU», e una giornata di lavoro annotata così
+   («08.00 - 10.00 ASSEMBLEA SINDACALE», 10/11/2026; «RSU 09.00 - 11.00» dall'import Access)
+   diventava un «di cui» e usciva dal totale del mese. */
 export const eRipartizione = (p) => {
   const n = String(p?.note || '').trim();
-  return n.length >= 4 && n === n.toUpperCase() && /SINDACAL|\bRSU\b/.test(n);
+  return CAUSALI_DI_CUI.some((c) => n === c.toUpperCase());
 };
 export const totaleOre = (presenze) =>
   (presenze || []).reduce((s, p) => s + (eRipartizione(p) ? 0 : (p.tot_min || 0)), 0);
@@ -135,8 +140,17 @@ function sezioneNonUsate(c, sottotitolo, nonUsate) {
    Disegno «carta Formedil» come gli altri documenti dell'app:
    banda arancio d'intestazione, griglia con verticali, weekend
    ombreggiati, assenze in evidenza, totale in banda piena. */
-export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, matricola, livello, saldi, nonUsate }) {
+export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, matricola, livello, saldi, nonUsate, firma = null }) {
   const c = await apriCarta();
+  /* LA FIRMA DEL DIPENDENTE SUL FOGLIO (30/11/2026, chiesto dall'utente: il foglio che va
+     all'Amministrazione deve portare la firma, «prima di saldi a fine mese»). Stessa regola del
+     modulo ferie: la firma scansionata la passa presenze.js solo per chi la possiede; per gli
+     altri resta la riga da firmare a mano. Se l'immagine non si legge, il foglio esce lo stesso. */
+  let firmaImg = null;
+  if (firma) {
+    try { try { firmaImg = await c.doc.embedPng(firma); } catch { firmaImg = await c.doc.embedJpg(firma); } }
+    catch { firmaImg = null; }
+  }
 
   c.scrivi('FOGLIO RILEVAZIONE PRESENZE', c.bold, 14, c.nero);
   c.scrivi(`${MESI[mese - 1].toUpperCase()} ${anno}`, c.bold, 11, c.arancio);
@@ -159,7 +173,7 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
     for (let g = 1; g <= new Date(anno, mese, 0).getDate(); g++) n += Math.max(1, per[String(g).padStart(2, '0')] || 0);
     return n;
   })();
-  const riservaSaldi = (saldi || []).length ? 40 + saldi.length * 14 : 0;
+  const riservaSaldi = ((saldi || []).length ? 40 + saldi.length * 14 : 0) + ALTEZZA_FIRMA;
   const RH = Math.max(11, Math.min(13.6, (c.stato.y - 3 - 37.5 - riservaSaldi - 72) / nRighe));
   const biancoSporco = { r: 0.965, g: 0.965, b: 0.965 };
   const rgbOf = (o) => o; /* leggibilità */
@@ -247,6 +261,8 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
   c.stato.pagina.drawText(totTxt, { x: DX - 8 - c.bold.widthOfTextAtSize(totTxt, 9.5), y: yT - 13, size: 9.5, font: c.bold, color: c.bianco });
   c.stato.y = yT - 34;
 
+  /* la firma del dipendente, prima dei saldi (30/11/2026) */
+  sezioneFirma(c, firmaImg);
   /* i saldi a fine mese, come il «RESIDUO TOT.» della busta (02/10/2026) */
   sezioneSaldi(c, `SALDI A FINE ${MESI[mese - 1].toUpperCase()} ${anno}`, saldi);
   /* ── pagina 2: il riepilogo per causale, come la stampa Access ── */
@@ -1512,6 +1528,23 @@ export function scadenzeFerie(s, anno) {
   if (restoVecchio > 0) out.push({ ore_min: restoVecchio, origine: anno - 1, scadenza: `${anno + 1}-06-30` });
   if (restoNuovo > 0) out.push({ ore_min: restoNuovo, origine: anno, scadenza: `${anno + 2}-06-30` });
   return out;
+}
+
+/* la firma del dipendente nel foglio presenze (30/11/2026): a destra, riga e «Firma del
+   dipendente» come nel modulo ferie; sopra la riga l'immagine, se c'è */
+/* occupa 49 punti; se ne riservano 60 nel calcolo dell'altezza delle righe, che è approssimato:
+   con 52 i saldi di novembre (3 monti) finivano a pagina 2 per 4 punti */
+const ALTEZZA_FIRMA = 60;
+function sezioneFirma(c, firmaImg) {
+  c.serve(49);
+  const xf = DX - 170, yl = c.stato.y - 28;
+  if (firmaImg) {
+    const sc = Math.min(150 / firmaImg.width, 34 / firmaImg.height);
+    c.stato.pagina.drawImage(firmaImg, { x: xf + 6, y: yl + 1, width: firmaImg.width * sc, height: firmaImg.height * sc });
+  }
+  c.stato.pagina.drawLine({ start: { x: xf, y: yl }, end: { x: DX, y: yl }, thickness: 0.7, color: c.nero });
+  c.stato.pagina.drawText('Firma del dipendente', { x: xf, y: yl - 11, size: 7.5, font: c.font, color: c.grigio });
+  c.stato.y = yl - 11 - 10;
 }
 
 /* i saldi a fine mese nel foglio presenze: «saldi» = [{ nome, residuo_min, giorni }] */

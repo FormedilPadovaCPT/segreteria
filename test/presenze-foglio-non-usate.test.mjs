@@ -44,7 +44,7 @@ test('la riga della sezione dice data, ore, orario, visto e motivo', () => {
 test('foglio del mese e prospetto leggono le non usate, e la lettura fallita ferma il foglio', () => {
   assert.match(presenze, /\.not\('non_usata_il', 'is', null\)/);
   assert.match(presenze, /if \(error\) throw new Error\('Non sono riuscito a leggere le richieste non usate/);
-  assert.match(presenze, /pdfFoglioPresenze\(\{ dipendente, anno, mese, presenze, extra, saldi, nonUsate \}\)/);
+  assert.match(presenze, /pdfFoglioPresenze\(\{ dipendente, anno, mese, presenze, extra, saldi, nonUsate, firma \}\)/);
   assert.match(presenze, /pdfPresenzePeriodo\(\{ dipendente, da, a, presenze, extra: extra \|\| \[\], nonUsate \}\)/);
   assert.equal((presenze.match(/Richieste approvate e non usate/g) || []).length, 2, 'nelle due mail ad Amministrazione');
 });

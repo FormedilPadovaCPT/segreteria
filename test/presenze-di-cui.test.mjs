@@ -27,3 +27,25 @@ test('su più giorni, o senza ore scritte, la riga sindacale resta a zero come p
   assert.equal(totaleRigaGenerata('Permesso sindacale RSU', 480, false), 0);
   assert.equal(totaleRigaGenerata('Riunione sindacale', 480, false), 0);
 });
+
+// UNA GIORNATA CON LA NOTA IN MAIUSCOLO NON È UN «DI CUI» (30/11/2026, segnalato dall'utente: il 10/11
+// «di cui 8:31» e la giornata fuori dal totale del mese). La regola di prima prendeva per quota del
+// permesso sindacale qualunque nota tutta maiuscola con «SINDACAL» o «RSU»: anche la riga della
+// giornata 09:00-13:00 / 14:00-18:31 con la nota «08.00 - 10.00 ASSEMBLEA SINDACALE». Casi veri:
+// 10/11/2026 e, dall'import Access, 10/03 e 19/02/2026.
+test('la riga della giornata con una nota maiuscola si somma: è lavoro, non una quota', () => {
+  const giornate = [
+    { data: '2026-11-10', note: '08.00 - 10.00 ASSEMBLEA SINDACALE', entra1: '09:00:00', esce1: '13:00:00', entra2: '14:00:00', esce2: '18:31:00', tot_min: 511 },
+    { data: '2026-03-10', note: 'RSU 09.00 - 11.00', entra1: '08:29:00', esce1: '13:00:00', entra2: '14:00:00', esce2: '18:00:00', tot_min: 511 },
+    { data: '2026-02-19', note: 'RSU 14.30 - 15.30', entra1: '09:09:00', esce1: '13:10:00', entra2: '14:00:00', esce2: '18:00:00', tot_min: 481 },
+  ];
+  for (const g of giornate) assert.equal(eRipartizione(g), false, `${g.data}: «${g.note}»`);
+  assert.equal(totaleOre(giornate), 511 + 511 + 481);
+});
+
+test('restano «di cui» solo le righe scritte dall’app con la causale (22/09 e 24/09/2026)', () => {
+  assert.equal(eRipartizione({ note: 'PERMESSO SINDACALE RSU', entra1: '10:00:00', esce1: '12:00:00', tot_min: 120 }), true);
+  assert.equal(eRipartizione({ note: '  RIUNIONE SINDACALE ', tot_min: 180 }), true);
+  assert.equal(eRipartizione({ note: 'Permesso sindacale RSU dalle 10.00 alle 12.00', tot_min: 481 }), false);
+  assert.equal(eRipartizione({ note: 'ASSEMBLEA SINDACALE', tot_min: 120 }), false, 'non è una causale «di cui»');
+});

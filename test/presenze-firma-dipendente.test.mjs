@@ -28,3 +28,22 @@ test('nel PDF: riga «Firma del dipendente» sempre, immagine solo se c’è la 
   assert.match(doc, /if \(firmaDip\) \{[\s\S]*embedPng\(firmaDip\)/);
   assert.match(doc, /T\('Firma del dipendente', xf, yl - 11/);
 });
+
+// LA FIRMA SUL FOGLIO PRESENZE DEL MESE (30/11/2026, chiesto dall'utente: «la firma va messa prima
+// di saldi a fine novembre 2026»). Stessa regola del modulo: firma scansionata solo per chi la possiede.
+test('il foglio presenze del mese riceve la firma del dipendente', () => {
+  const corpo = src.slice(src.indexOf('async function chiudiMese'), src.indexOf('async function chiudiMese') + 1500);
+  assert.match(corpo, /const firma = await firmaDipendente\(\{ dipendente \}\);/);
+  assert.match(corpo, /pdfFoglioPresenze\(\{[^}]*\bfirma \}\)/);
+});
+
+test('nel foglio presenze la firma sta prima dei saldi a fine mese, e la riga c’è sempre', () => {
+  const corpo = doc.slice(doc.indexOf('export async function pdfFoglioPresenze'), doc.indexOf('function paginaMovimenti'));
+  assert.match(corpo, /firma = null \}\)/);
+  const iFirma = corpo.indexOf('sezioneFirma(c, firmaImg)'), iSaldi = corpo.indexOf('sezioneSaldi(c, `SALDI A FINE');
+  assert.ok(iFirma > 0 && iSaldi > iFirma, 'sezioneFirma deve venire prima di sezioneSaldi');
+  assert.match(corpo, /riservaSaldi = [^;]*\+ ALTEZZA_FIRMA;/, 'lo spazio della firma è tenuto nella pagina 1');
+  const sez = doc.slice(doc.indexOf('function sezioneFirma'), doc.indexOf('function sezioneFirma') + 700);
+  assert.match(sez, /if \(firmaImg\) \{[\s\S]*drawImage\(firmaImg/);
+  assert.match(sez, /drawText\('Firma del dipendente'/);
+});

@@ -491,7 +491,9 @@ async function chiudiMese(btn, conMail) {
     const nonUsate = await leggiNonUsate(`${anno}-${String(mese).padStart(2, '0')}-01`,
       `${anno}-${String(mese).padStart(2, '0')}-${String(new Date(anno, mese, 0).getDate()).padStart(2, '0')}`);
     const { pdfFoglioPresenze } = await import('./presenze-doc.js');
-    const byte = await pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, saldi, nonUsate });
+    /* la firma di chi la possiede, come sul modulo ferie (30/11/2026) */
+    const firma = await firmaDipendente({ dipendente });
+    const byte = await pdfFoglioPresenze({ dipendente, anno, mese, presenze, extra, saldi, nonUsate, firma });
     const nomeFile = `${anno}_${String(mese).padStart(2, '0')}_01_REGP_${dipFile(dipendente)}_foglio-presenze-${MESI[mese - 1]}.pdf`;
 
     if (!conMail) {
