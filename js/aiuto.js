@@ -102,7 +102,7 @@ window.AIUTO_TESTI = {
   'p:protocolla la comunicazione (in)': 'Prende il numero in entrata per la comunicazione di nomina.',
   'p:mail di conferma all\'impresa': 'Prepara la bozza mail che conferma all\'impresa che la richiesta è stata presa in carico.',
   'vs-incarico': 'Crea l\'incarico al tecnico nel gestionale visite: lui lo trova nei suoi incarichi e, se ha le notifiche, riceve l\'avviso. Serve prima il cantiere dell\'incarico.',
-  'vs-tipo': 'Visita singola o serie di visite. Cambiandolo si salva subito: con «Serie di visite» compare il numero di visite da far autorizzare al Direttore. Dopo l'autorizzazione non si cambia più.',
+  'vs-tipo': 'Visita singola o serie di visite. Cambiandolo si salva subito: con «Serie di visite» compare il numero di visite da far autorizzare al Direttore. Dopo l\'autorizzazione non si cambia più.',
   'vs-previste': 'Quante visite comprende la serie: di norma 10. Se ne scrivi un numero diverso, esce sul foglio di autorizzazione e, una volta autorizzato dal Direttore, passa all\'incarico del tecnico, che si ferma all\'ultima.',
   'ci-usa':'Il cantiere scelto (un lotto, o tutti i lotti del complesso) va sulla pratica e sull\'incarico: il tecnico, scegliendo quel cantiere nel verbale, si ritrova l\'incarico agganciato da solo. Una visita su un altro cantiere non si chiude.',
   'ci-cambia': 'Sceglie un altro cantiere per la richiesta. Se l\'incarico c\'è già, cambia anche lì.',
