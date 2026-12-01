@@ -118,3 +118,26 @@ export function metri(a, b) {
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return Math.round(2 * R * Math.asin(Math.sqrt(x)));
 }
+
+/* (01/12/2026) Il cantiere del modulo per i fogli e la maschera: il committente arriva come oggetto
+   (committenteDaModulo) e l'importo come fascia della codifica nazionale (1-10). Sul foglio al Direttore
+   uscivano «comm. [object Object]» e «€ 4». Le fasce sono quelle dell'Osservatorio (gestionale, app-data.js). */
+export const FASCE_IMPORTO = {
+  1: 'fino a 250.000 €', 2: '250.001–500.000 €', 3: '500.001–1.000.000 €', 4: '1.000.001–1.500.000 €',
+  5: '1.500.001–2.500.000 €', 6: '2.500.001–3.500.000 €', 7: '3.500.001–5.000.000 €', 8: '5.000.001–10.000.000 €',
+  9: '10.000.001–15.000.000 €', 10: 'oltre 15.000.000 €',
+};
+export function committenteTesto(c) {
+  if (c == null || c === '') return '';
+  if (typeof c !== 'object') return String(c).trim();
+  return c.tipo === 'giuridica' || c.ragione_sociale
+    ? String(c.ragione_sociale || '').trim()
+    : [c.nome, c.cognome].map((x) => String(x || '').trim()).filter(Boolean).join(' ');
+}
+/* l'importo: la fascia se è un codice 1-10 (anche «4» testo), altrimenti com'è scritto, in euro */
+export function importoTesto(v) {
+  if (v == null || v === '') return '';
+  const s = String(v).trim();
+  if (/^\d{1,2}$/.test(s) && FASCE_IMPORTO[Number(s)]) return 'importo ' + FASCE_IMPORTO[Number(s)];
+  return /€/.test(s) ? s : '€ ' + s;
+}

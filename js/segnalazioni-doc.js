@@ -154,7 +154,7 @@ function campiSegnalazione(p) {
   return [
     ['Pratica', `Segnalazione n° ${p.progressivo || p.id}${p.fonte && p.fonte !== 'modulo' ? ` (arrivata per ${p.fonte})` : ' (modulo online)'}`],
     ['Data segnalazione', p.timestamp_modulo ? dataIt(p.timestamp_modulo.slice(0, 10)) : '—'],
-    ['TipologiaRichiesta', 'Richiesta Visita su segnalazione'],
+    ['Tipologia richiesta', 'Richiesta Visita su segnalazione'],
     ['Segnalante', [p.notificante, p.segnalante_tipo ? `(${p.segnalante_tipo})` : ''].filter(Boolean).join(' ')],
     ['Contatti', [p.telefono, p.email].filter(Boolean).join(' — ')],
     ['Comunicazione', p.motivo],

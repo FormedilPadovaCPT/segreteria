@@ -726,7 +726,7 @@ function campiConsulenza(p) {
   return [
     ['Pratica', `Consulenza n° ${p.progressivo || p.id}${p.fonte && p.fonte !== 'modulo' ? ` (arrivata per ${p.fonte})` : ' (modulo online)'}`],
     ['Data richiesta', p.timestamp_modulo ? p.timestamp_modulo.slice(0, 10).split('-').reverse().join('/') : '—'],
-    ['TipologiaRichiesta', `Richiesta Consulenza ${p.luogo === 'cantiere' ? 'in Cantiere' : 'in sede Impresa'}`],
+    ['Tipologia richiesta', `Richiesta Consulenza ${p.luogo === 'cantiere' ? 'in Cantiere' : 'in sede Impresa'}`],
     ['Impresa', [p.ragione_sociale, p.partita_iva ? `P.IVA ${p.partita_iva}` : ''].filter(Boolean).join(' — ')],
     ['CEIV', p.esito_ceiv === 'iscritta' ? `iscritta (cod. ${p.codice_ceiv_dich || '—'})` : p.esito_ceiv === 'non_iscritta' ? 'NON iscritta' : 'da verificare'],
     ['Referente', [[p.rl_titolo, p.rl_nome, p.rl_cognome].filter(Boolean).join(' '), p.telefono, p.cellulare, p.email].filter(Boolean).join(' — ')],

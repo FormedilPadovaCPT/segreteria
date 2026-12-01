@@ -27,7 +27,8 @@ import { RUBRICA_INTERNA } from './lookups.js';
 import { caricaPassi, passoHtml } from './passo-tecnico.js';
 import { collegaRicercaImprese, collegaRicercaPersone, nomePersona } from './ricerca-anagrafica.js';
 import { sezioneHtml as cantiereIncaricoHtml, collega as collegaCantiereIncarico } from './cantiere-incarico.js';
-import { leggiVisitePreviste, visitePrevisteDi, visitePrevisteIncarico, VISITE_SERIE_BASE, VISITE_SERIE_MAX } from './serie-visite.js';
+import { leggiVisitePreviste, visitePrevisteDi, visitePrevisteIncarico, VISITE_SERIE_BASE, VISITE_SERIE_MAX, tipoRichiestaCambio } from './serie-visite.js';
+import { committenteTesto, importoTesto } from './cantiere-incarico-regole.js';
 
 let pratiche = [];
 let passi = null;              // il passo del tecnico sugli incarichi delle pratiche aperte (30/09/2026)
@@ -484,12 +485,17 @@ export async function apriPratica(id) {
     ${campo('Legale rappr.', [[p.rl_titolo, p.rl_nome, p.rl_cognome].filter(Boolean).join(' '), p.rl_cf].filter(Boolean).join(' — '))}
     ${campo('Contatti', [p.telefono, p.cellulare, p.email].filter(Boolean).join(' — '))}
     ${campo('Referente sopralluogo', [[p.ref_titolo, p.ref_nome, p.ref_cognome].filter(Boolean).join(' '), p.ref_tel].filter(Boolean).join(' — '))}
-    ${cc.map((c, i) => `<div class="dt-doc-riga"><strong>Cantiere ${cc.length > 1 ? i + 1 : ''}:</strong> ${esc([c.indirizzo, c.comune].filter(Boolean).join(', ') || '—')}${c.committente ? ` — comm. ${esc(c.committente)}` : ''}${c.importo ? ` — € ${esc(c.importo)}` : ''}${c.durata ? ` — ${esc(c.durata)}` : ''}</div>`).join('')}
+    ${cc.map((c, i) => `<div class="dt-doc-riga"><strong>Cantiere ${cc.length > 1 ? i + 1 : ''}:</strong> ${esc([c.indirizzo, c.comune].filter(Boolean).join(', ') || '—')}${committenteTesto(c.committente) ? ` — comm. ${esc(committenteTesto(c.committente))}` : ''}${importoTesto(c.importo) ? ` — ${esc(importoTesto(c.importo))}` : ''}${c.durata ? ` — ${esc(c.durata)}` : ''}</div>`).join('')}
     ${p.note_modulo ? `<div class="dt-doc-riga"><strong>Note del modulo:</strong><br>${esc(p.note_modulo)}</div>` : ''}
     ${state.soloDirettore ? '' : cantiereIncaricoHtml()}
 
     <hr style="margin:14px 0;border:0;border-top:1px solid var(--bordo)">
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label>Visita singola o serie${p.tipo_visita ? ` <span class="hint">(l’impresa ha scelto: ${esc(p.tipo_visita)})</span>` : ''}</label>
+        <select id="vs-tipo" ${p.incarico_id || p.aut_stato === 'approvata' ? 'disabled title="Il Direttore ha già autorizzato la pratica così: per cambiarla serve una nuova autorizzazione"' : ''}>
+          <option value="visita" ${p.tipo_richiesta === 'serie' ? '' : 'selected'}>Visita singola</option>
+          <option value="serie" ${p.tipo_richiesta === 'serie' ? 'selected' : ''}>Serie di visite</option>
+        </select></div>
       <div class="field"><label>Stato pratica</label>
         <select id="vs-stato">${opzioniTendina(Object.entries(STATI), p.stato)}</select></div>
       <div class="field"><label>Tecnico assegnato</label>
@@ -556,6 +562,20 @@ export async function apriPratica(id) {
       mod.apriDettaglio(Number(a.dataset.apriProt));
     }));
 
+  /* (01/12/2026) visita singola o serie: si salva subito e la maschera si ridisegna, così compare (o sparisce)
+     il campo «Visite della serie» da far autorizzare. Prima il tipo non si poteva cambiare (BARZON, n. 7). */
+  $('#vs-tipo')?.addEventListener('change', async (ev) => {
+    const cambio = tipoRichiestaCambio(p, ev.currentTarget.value);
+    if (!cambio) return;
+    if (p.aut_stato === 'richiesta' && !confirm('Il foglio per il Direttore è già stato preparato come «' + (p.tipo_richiesta === 'serie' ? 'serie di visite' : 'visita singola') + '». Dopo il cambio va rifatto con «Richiesta di autorizzazione». Cambio?')) {
+      ev.currentTarget.value = p.tipo_richiesta === 'serie' ? 'serie' : 'visita'; return;
+    }
+    const { error } = await sb.from('s_visite_richieste').update({ ...cambio, aggiornato_da: state.email, updated_at: new Date().toISOString() }).eq('id', p.id);
+    if (error) { toast('Tipo non cambiato: ' + error.message, 'err'); ev.currentTarget.value = p.tipo_richiesta === 'serie' ? 'serie' : 'visita'; return; }
+    toast(cambio.tipo_richiesta === 'serie' ? `Ora è una serie di visite: sotto c’è il numero di visite da far autorizzare (di norma ${VISITE_SERIE_BASE}).` : 'Ora è una visita singola.', 'ok', 6000);
+    await render();
+    apriPratica(p.id);
+  });
   $('#vs-salva').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     /* (06/11/2026) le visite della serie: si scrivono solo se il numero è cambiato */
@@ -653,8 +673,8 @@ function campiVisita(p) {
   const cc = cantieriDi(p);
   const righeCantieri = cc.map((c, i) => [
     cc.length > 1 ? `Cantiere ${i + 1}` : 'Cantiere',
-    [[c.indirizzo, c.comune].filter(Boolean).join(', '), c.committente ? `comm. ${c.committente}` : null,
-      c.importo ? `€ ${c.importo}` : null, c.durata].filter(Boolean).join(' — ') || '—',
+    [[c.indirizzo, c.comune].filter(Boolean).join(', '), committenteTesto(c.committente) ? `comm. ${committenteTesto(c.committente)}` : null,
+      importoTesto(c.importo) || null, c.durata].filter(Boolean).join(' — ') || '—',
   ]);
   return [
     ['Pratica', `Richiesta visita n° ${p.progressivo || p.id}${p.fonte && p.fonte !== 'modulo' ? ` (arrivata per ${p.fonte})` : ' (modulo online)'}`],
@@ -662,7 +682,7 @@ function campiVisita(p) {
     /* la tipologia scelta in maschera, se c'e': prima era dedotta dal solo
        «serie/visita», e sul foglio di autorizzazione usciva sempre una
        delle due voci anche quando la richiesta era un'altra cosa */
-    ['TipologiaRichiesta', tipologie.find((t) => t.id === p.tipologia_id)?.descrizione
+    ['Tipologia richiesta', tipologie.find((t) => t.id === p.tipologia_id)?.descrizione
       || (p.tipo_richiesta === 'serie' ? 'Richiesta Serie di Visite' : 'Richiesta Visita da Impresa')],
     ['Tipo di richiesta', tipiRichiesta.find((t) => t.id === p.tipo_richiesta_id)?.descrizione],
     /* (06/11/2026) il Direttore autorizza anche QUANTE visite: di norma 10, la segreteria può proporne altre */

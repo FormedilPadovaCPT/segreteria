@@ -692,7 +692,10 @@ const MODULI: Record<string, Modulo> = {
     extra: async (sb, d) => {
       /* (06/11/2026) il cantiere completo: posizione, intervento, opera, date, importo, CNCE, committente, imprese */
       const c = cantiereDaModulo(d, elenco(d.imprese_json))
-      return { tipo_richiesta: 'visita', cantieri: c ? [c] : null,
+      /* (01/12/2026) «Serie di visite con periodicità da concordare» è una serie: prima tutto entrava come
+         visita singola, e la maschera non mostrava il numero di visite da far autorizzare (BARZON, richiesta n. 7) */
+      const serie = /serie/i.test(String(d.vis_tipo_visita || d.tipo_visita || ''))
+      return { tipo_richiesta: serie ? 'serie' : 'visita', tipo_richiesta_id: serie ? 2 : 1, cantieri: c ? [c] : null,
         ...(await conImpresa('rl_cf')(sb, d)), tecnico_proposto: await propostaTecnico(sb, d.comune_cantiere) }
     },
     campi: [['TIMESTAMP', '#ts'], ['PROGRESSIVO', '#prog'], ['RAGIONE SOCIALE', 'ragione_sociale'],

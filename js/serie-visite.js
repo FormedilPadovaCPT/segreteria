@@ -37,3 +37,15 @@ export function visitePrevisteIncarico(pratica) {
   if (pratica?.tipo_richiesta !== 'serie') return null;
   return Number(pratica?.visite_previste) || null;
 }
+
+/* (01/12/2026) il cambio fra visita singola e serie scelto in maschera: i campi da scrivere, o null se non
+   cambia niente. tipo_richiesta_id è la voce dell'elenco (1 visita singola, 2 serie): una voce diversa che
+   non è una serie (per esempio «urgente») resta quando si torna a visita singola. */
+export function tipoRichiestaCambio(pratica, scelto) {
+  const ora = pratica?.tipo_richiesta === 'serie' ? 'serie' : 'visita';
+  if (scelto !== 'serie' && scelto !== 'visita') return null;
+  if (scelto === ora) return null;
+  if (scelto === 'serie') return { tipo_richiesta: 'serie', tipo_richiesta_id: 2 };
+  const id = Number(pratica?.tipo_richiesta_id) || null;
+  return { tipo_richiesta: 'visita', tipo_richiesta_id: id && id !== 2 ? id : 1, visite_previste: null };
+}
