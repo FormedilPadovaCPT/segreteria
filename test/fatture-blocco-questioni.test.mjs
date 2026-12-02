@@ -33,3 +33,21 @@ test('il dettaglio della fattura dice perché non può andare in pagamento', () 
   assert.match(fatture, /⛔ Non può andare in pagamento:/);
   assert.match(fatture, /blocco\.error \?/, 'e se la lettura fallisce lo dice invece di tacere');
 });
+
+// (02/12/2026) La chiusura del mese dice subito quali verbali fermeranno la fattura, con la stessa regola del
+// database (visite_pendenze_aperte, su cui ora poggia anche fattura_questioni_aperte), e chiede conferma prima di
+// protocollare il riepilogo. Non blocca: il blocco resta sul pagamento.
+const chiusura = leggi('js/fatture-tecnici.js');
+
+test('la chiusura del mese legge le pendenze dei verbali dal database', () => {
+  assert.match(chiusura, /sb\.rpc\('visite_pendenze_aperte', \{ p_visite: visiteMese \}\)/);
+  assert.match(chiusura, /⛔ La fattura di questo riepilogo si fermerà:/);
+  assert.match(chiusura, /pend\.error \? `<div[^`]*Non sono riuscito a controllare se ci sono verbali che fermeranno la fattura/, 'una lettura fallita si dice, non diventa «nessuna»');
+});
+
+test('prima di protocollare il riepilogo chiede conferma, e non lo impedisce', () => {
+  const conferma = chiusura.indexOf('const ferme = pendSel();');
+  const congela = chiusura.indexOf('await congelaEInvia(t, inc, anno, mese, righe.filter((r) => r.sel)');
+  assert.ok(conferma > 0 && conferma < congela, 'la conferma viene prima del congelamento');
+  assert.match(chiusura, /if \(ferme\.length && !confirm\(/);
+});

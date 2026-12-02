@@ -807,6 +807,15 @@ async function chiudiMese(t, inc) {
   const righe = [...arretrate, ...maiReg, ...(calc || [])].map((r, k) => ({ ...r, k, sel: !r.fattura_id && !r.chiusa_il && !r.mai, gia: !!r.prestazione_id }));
   const fisc = fiscDi(t.tecnico_id, meseRange(anno, mese).a);
 
+  /* PENDENZE (02/12/2026, chiesto dall'utente) — i verbali che fermeranno la fattura (fuori procedura da decidere,
+     questione aperta, verbale riaperto) si dicono qui, non all'arrivo della fattura. Chiusura e riepilogo non si
+     fermano: il blocco resta sul pagamento (trg_fatture_blocco_questioni), con la stessa regola del database. */
+  const visiteMese = [...new Set(righe.filter((r) => r.visita_id && !r.fattura_id && !r.chiusa_il).map((r) => r.visita_id))];
+  const pend = visiteMese.length ? await sb.rpc('visite_pendenze_aperte', { p_visite: visiteMese }) : { data: [] };
+  const pendDi = {};
+  for (const p of pend.data || []) (pendDi[p.visita_id] ||= []).push(p.motivo);
+  const pendSel = () => righe.filter((r) => r.sel && pendDi[r.visita_id]);
+
   const disegna = () => {
     const tot = righe.filter((r) => r.sel).reduce((s, r) => s + Number(r.importo || 0), 0);
     const nVis = righe.filter((r) => r.sel && String(r.tipo).startsWith('visita_')).length;
@@ -820,6 +829,10 @@ async function chiudiMese(t, inc) {
         — altrimenti non verrebbero pagate. Togli la spunta se non devono andarci.
         <br><button class="btn btn-ghost btn-sm" id="cm-chiudi-arr" style="margin-top:6px">🗄 Chiudi le arretrate senza spunta (non si fatturano più)</button>
         <span class="hint">Non le cancella: restano in archivio con il motivo, e si riaprono dalla scheda «Prestazioni e storico».</span></div>` : ''}
+      ${pend.error ? `<div class="dt-doc-riga" style="margin-bottom:8px;color:#a01f00">Non sono riuscito a controllare se ci sono verbali che fermeranno la fattura (${esc(pend.error.message)}): il blocco sul pagamento vale lo stesso.</div>`
+        : (pend.data || []).length ? `<div class="dt-doc-riga" style="margin-bottom:8px;color:#a01f00"><strong>⛔ La fattura di questo riepilogo si fermerà:</strong>
+        ${(pend.data || []).map((p) => `<strong>${esc(p.nr_verbale || '')}</strong> (${esc(p.motivo)})`).join(', ')}.
+        <br><span class="hint" style="color:inherit">Il mese si chiude e il riepilogo parte lo stesso, ma la fattura che copre questi verbali non potrà essere approvata né andare in mandato finché il Coordinatore non decide, nella Zona Coordinatore del gestionale («Verbali da sistemare» o «Visite fuori procedura»). Se togli la spunta, la riga resta da fatturare in un mese successivo.</span></div>` : ''}
       ${eMai ? `<div class="dt-doc-riga" style="margin-bottom:8px;color:var(--rosso,#c0392b)">Non sono riuscito a cercare le attività dei mesi passati mai registrate (${esc(eMai.message)}): questa chiusura potrebbe non vederle tutte.</div>` : ''}
       ${maiReg.length ? `<div class="dt-doc-riga" style="margin-bottom:8px"><strong>${maiReg.length} attività di mesi già chiusi mai entrate in un riepilogo</strong>
         (per esempio una spunta tolta, o un incarico arrivato dopo la chiusura). Sono <strong>senza spunta</strong>: alcune possono essere
@@ -833,7 +846,7 @@ async function chiudiMese(t, inc) {
           <td class="hint">${esc(r.sorgente)}</td>
           <td>${dataIt(String(r.data || '').slice(0, 10))}</td>
           <td><select data-tipo="${r.k}" class="inp inp-sm">${Object.entries(TIPI_PRESTAZIONE).map(([v, l]) => `<option value="${v}" ${r.tipo === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
-          <td>${esc((r.descrizione || '').slice(0, 60))}${r.nr_verbale ? ` <span class="hint">${esc(r.nr_verbale)}</span>` : ''}${r.avviso ? `<br><span class="dt-cella dt-senzadata" style="padding:0 5px">${esc(r.avviso)}</span>` : ''}</td>
+          <td>${esc((r.descrizione || '').slice(0, 60))}${r.nr_verbale ? ` <span class="hint">${esc(r.nr_verbale)}</span>` : ''}${r.avviso ? `<br><span class="dt-cella dt-senzadata" style="padding:0 5px">${esc(r.avviso)}</span>` : ''}${pendDi[r.visita_id] && !r.fattura_id ? `<br><span class="dt-cella dt-scaduto" style="padding:0 5px">⛔ ferma la fattura: ${esc(pendDi[r.visita_id].join('; '))}</span>` : ''}</td>
           <td><input type="number" step="0.5" min="0" data-q="${r.k}" value="${r.quantita ?? 1}" style="width:58px"></td>
           <td><input type="number" step="0.01" min="0" data-t="${r.k}" value="${r.tariffa_unitaria ?? ''}" style="width:72px"></td>
           <td><strong data-imp="${r.k}">${euro(r.importo)}</strong></td>
@@ -882,7 +895,12 @@ async function chiudiMese(t, inc) {
         scaricaPdf(byte, `anteprima-riepilogo-${fileTec(t)}-${anno}-${String(mese).padStart(2, '0')}.pdf`);
       } catch (e) { toast(e.message, 'err'); } finally { attendi(btn, false); }
     });
-    $('#cm-congela').addEventListener('click', async (ev) => { ricalcola(); await congelaEInvia(t, inc, anno, mese, righe.filter((r) => r.sel), fisc, $('#cm-note').value, ev.currentTarget); });
+    $('#cm-congela').addEventListener('click', async (ev) => {
+      ricalcola();
+      const ferme = pendSel();
+      if (ferme.length && !confirm(`Attenzione: ${ferme.length === 1 ? 'un verbale fermerà' : `${ferme.length} verbali fermeranno`} la fattura di questo riepilogo: ${ferme.map((r) => `${r.nr_verbale || r.visita_id} (${pendDi[r.visita_id].join('; ')})`).join(', ')}.\n\nIl riepilogo parte lo stesso, ma la fattura non potrà essere approvata né andare in mandato finché il Coordinatore non decide. Vado avanti?`)) return;
+      await congelaEInvia(t, inc, anno, mese, righe.filter((r) => r.sel), fisc, $('#cm-note').value, ev.currentTarget);
+    });
     /* ── mese senza attività (26/09/2026) ──
        Il congela esige almeno una prestazione: un tecnico che nel mese non ha
        fatto nulla (Camuffo ad agosto) restava «mese da chiudere» per sempre.
