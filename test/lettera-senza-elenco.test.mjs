@@ -1,0 +1,43 @@
+// node --test test/lettera-senza-elenco.test.mjs
+// (02/12/2026, chiesto dall'utente) La lettera di incarico mensile può uscire senza l'elenco dei cantieri da
+// richiudere: Barellas e Simonetto, una visita a testa a dicembre, hanno ricevuto zone con rientri non loro.
+// Resta il numero dei cantieri assegnati; richieste e altri incarichi escono come sempre; la scelta non si salva.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const js = readFileSync(new URL('../js/fatture-tecnici.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const doc = readFileSync(new URL('../js/fatture-tecnici-doc.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const aiuto = readFileSync(new URL('../js/aiuto.js', import.meta.url), 'utf8');
+
+const corpo = js.slice(js.indexOf('function togliElenco'), js.indexOf('\n}\n', js.indexOf('function togliElenco')) + 2);
+const togliElenco = new Function(`${corpo}; return togliElenco;`)();
+
+test('spuntata, toglie solo i rientri e ne tiene il conto per il protocollo', () => {
+  const d = { ncAperte: [{ nr_verbale: '0100' }, { nr_verbale: '0101' }], richieste: [{ id: 1 }], sospesi: [{ cosa: 'Docenza' }] };
+  const s = togliElenco(d, true);
+  assert.deepEqual(s.ncAperte, []);
+  assert.equal(s.senzaElenco, true);
+  assert.equal(s.ncNonRiportati, 2);
+  assert.equal(s.richieste.length, 1, 'le richieste restano');
+  assert.equal(s.sospesi.length, 1, 'gli altri incarichi restano');
+  assert.equal(togliElenco(d, false), d, 'non spuntata, la lettera è quella di sempre');
+});
+
+test('la casella non è un campo salvato e vale per anteprima e invio', () => {
+  assert.match(js, /id="fi-senza-elenco"/);
+  assert.ok(!/senza_elenco|senzaElenco:/.test(js.slice(js.indexOf('const leggi = () => ({'), js.indexOf('$(\'#fi-salva\')'))), 'fuori da leggi()');
+  assert.match(js, /togliElenco\(await datiLettera\(t, \{ \.\.\.i, \.\.\.leggi\(\) \}\), senzaElenco\(\)\)/);
+  assert.match(js, /inviaLettera\(t, \{ \.\.\.i, \.\.\.leggi\(\) \}, ev\.currentTarget, \{ senzaElenco: senzaElenco\(\) \}\)/);
+  assert.match(js, /togliElenco\(await datiLettera\(t, inc\), !integrazione && opz\.senzaElenco\)/, 'l\'integrazione porta sempre l\'elenco');
+});
+
+test('nel PDF la sezione non esce: «Nessun cantiere con ritorno previsto» sarebbe falso', () => {
+  assert.match(doc, /if \(!d\.senzaElenco\) bandaTitolo\(c, `CANTIERI CON RITORNO PREVISTO DA RICHIUDERE/);
+  assert.match(doc, /if \(d\.senzaElenco\) \{[\s\S]*?\} else if \(d\.ncAperte\?\.length\) \{/);
+});
+
+test('il protocollo dice che l\'elenco non è riportato, e c\'è la nuvoletta', () => {
+  assert.match(js, /elenco dei cantieri da richiudere non riportato, scelta della segreteria/);
+  assert.match(aiuto, /'fi-senza-elenco':/);
+});

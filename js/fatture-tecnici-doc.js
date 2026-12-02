@@ -125,9 +125,12 @@ export async function pdfLetteraIncarico(inc, prot, d) {
   if (d.comuni?.length) c.campo('Comuni di competenza', d.comuni.join(', '));
   c.stato.y -= 6;
 
-  /* cantieri con ritorno previsto (dallo scadenzario del gestionale) */
-  bandaTitolo(c, `CANTIERI CON RITORNO PREVISTO DA RICHIUDERE (${d.ncAperte?.length || 0})`);
-  if (d.ncAperte?.length) {
+  /* cantieri con ritorno previsto (dallo scadenzario del gestionale); con d.senzaElenco la sezione
+     non esce affatto (02/12/2026): «Nessun cantiere con ritorno previsto» sarebbe falso */
+  if (!d.senzaElenco) bandaTitolo(c, `CANTIERI CON RITORNO PREVISTO DA RICHIUDERE (${d.ncAperte?.length || 0})`);
+  if (d.senzaElenco) {
+    /* niente */
+  } else if (d.ncAperte?.length) {
     const larg = intestaTabella(c, [['Verbale', SX + 4], ['Ultima visita', SX + 62], ['Ritorno', SX + 122], ['Impresa', SX + 178], ['Comune', SX + 370], ['IPC', DX - 28]]);
     for (const r of d.ncAperte) {
       c.serve(14);

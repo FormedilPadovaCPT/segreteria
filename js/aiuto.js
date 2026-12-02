@@ -223,6 +223,7 @@ window.AIUTO_TESTI = {
   'p:chiudi il mese': 'Chiude il mese del tecnico: calcola le prestazioni fatte dai verbali e prepara il riepilogo per la fattura. Dopo la chiusura le prestazioni non cambiano.',
   'di-fatt': 'Registra la fattura arrivata per questo mese e la aggancia alle prestazioni.',
   'fi-pdf': 'Mostra la lettera di incarico del mese in PDF, senza protocollare.',
+  'fi-senza-elenco': 'La lettera esce senza i cantieri da richiudere, solo col numero dei cantieri assegnati. Vale solo per questa lettera: l’elenco resta nello scadenzario.',
   'p:prepara integrazione': 'La lettera è già protocollata: prepara l\'integrazione con le visite aggiunte dopo.',
   'cm-chiudi-arr': 'Chiude le prestazioni arretrate senza spunta: non verranno più fatturate.',
   'cm-senza': 'Chiude il mese a zero, per un tecnico che non ha fatto nulla: niente riepilogo, niente protocollo, niente mail; il motivo resta scritto sull’incarico.',

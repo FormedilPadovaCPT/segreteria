@@ -377,6 +377,8 @@ function formIncarico(t, i) {
       <textarea id="fi-comuni" rows="3">${esc(Array.isArray(i?.comuni) ? i.comuni.join(', ') : (i?.comuni || ''))}</textarea></div>
     <div class="field" style="margin-top:6px"><label>Nota per questo tecnico (va nella sua lettera; l'avviso per tutti si scrive sopra l'elenco dei tecnici)</label><textarea id="fi-note" rows="2">${esc(i?.note || '')}</textarea></div>
     ${i?.note_interne ? `<p class="hint">Annotazioni interne (non vanno in lettera): ${esc(i.note_interne)}</p>` : ''}
+    <label class="hint" style="display:flex;gap:6px;align-items:flex-start;margin-top:6px"><input type="checkbox" id="fi-senza-elenco" ${i?.lettera_protocollo_id ? 'disabled' : ''}>
+      <span>Senza l'elenco dei cantieri da richiudere: la lettera porta solo i cantieri assegnati. Per un tecnico che ha ricevuto una zona con rientri non suoi; vale per questa lettera, non si salva.</span></label>
     <div style="display:flex;gap:8px;justify-content:space-between;margin-top:12px;flex-wrap:wrap">
       <button class="btn btn-primary" id="fi-salva">💾 Salva</button>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -419,17 +421,25 @@ function formIncarico(t, i) {
     await renderMese();
     formIncarico(t, salvato);
   });
+  const senzaElenco = () => !!$('#fi-senza-elenco')?.checked;
   $('#fi-pdf')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     attendi(btn, true);
     try {
-      const d = await datiLettera(t, { ...i, ...leggi() });
+      const d = togliElenco(await datiLettera(t, { ...i, ...leggi() }), senzaElenco());
       const { pdfLetteraIncarico } = await import('./fatture-tecnici-doc.js');
       const byte = await pdfLetteraIncarico({ ...i, ...leggi() }, { anteprima: true, data_prot: oggiIso() }, d);
       scaricaPdf(byte, `anteprima-incarico-${fileTec(t)}-${cursore}.pdf`);
     } catch (e) { toast(e.message, 'err'); } finally { attendi(btn, false); }
   });
-  $('#fi-invia')?.addEventListener('click', (ev) => inviaLettera(t, { ...i, ...leggi() }, ev.currentTarget));
+  $('#fi-invia')?.addEventListener('click', (ev) => inviaLettera(t, { ...i, ...leggi() }, ev.currentTarget, { senzaElenco: senzaElenco() }));
+}
+
+/* (02/12/2026, chiesto dall'utente per Barellas e Simonetto, una visita a testa a dicembre) una lettera
+   può uscire senza l'elenco dei cantieri da richiudere: i rientri della zona ricevuta non sono loro.
+   Resta il numero dei cantieri assegnati; richieste in attesa e altri incarichi escono come sempre. */
+function togliElenco(d, senza) {
+  return senza ? { ...d, ncAperte: [], senzaElenco: true, ncNonRiportati: d.ncAperte.length } : d;
 }
 
 /* Stessa regola dello scadenzario del gestionale visite (calcRientroFormedil):
@@ -607,13 +617,13 @@ async function datiLettera(t, inc) {
   };
 }
 
-async function inviaLettera(t, inc, btn) {
+async function inviaLettera(t, inc, btn, opz = {}) {
   if (!inc.id) return toast('Salva prima l\'incarico.', 'err');
   const integrazione = !!inc.lettera_protocollo_id;
   if (integrazione && !confirm('La lettera è già protocollata.\n\nPreparo un\'INTEGRAZIONE con lo stesso numero di protocollo?\n(il numero non si consuma due volte per lo stesso documento)')) return;
   attendi(btn, true, integrazione ? 'Preparo l\'integrazione…' : 'Protocollo e preparo…');
   try {
-    const d = await datiLettera(t, inc);
+    const d = togliElenco(await datiLettera(t, inc), !integrazione && opz.senzaElenco);
     const oggetto = `${integrazione ? 'Integrazione alla c' : 'C'}omunicazione visite in cantiere — mese di ${MESI[inc.mese - 1]} ${inc.anno}`;
     const percorso = `${CARTELLA_INCARICHI}/${inc.anno}-${String(inc.mese).padStart(2, '0')}`;
     /* l'integrazione viaggia sotto il protocollo gia' assegnato: si rilegge, non si ricrea */
@@ -623,7 +633,7 @@ async function inviaLettera(t, inc, btn) {
       direzione: 'OUT', data_prot: oggiIso(), data_doc: inc.data_lettera || oggiIso(),
       persona: nomeTec(t), oggetto,
       note: `Cantieri assegnati: ${inc.cantieri_assegnati ?? 0}${inc.seconde_visite ? `, seconde visite: ${inc.seconde_visite}` : ''}${inc.altro ? `, altro: ${inc.altro}` : ''}. Comuni: ${(d.comuni || []).join(', ')}.${inc.note ? `\n${inc.note}` : ''}`,
-      sintesi: `Incarico mensile n° ${inc.id} a ${nomeTec(t)}: ${d.ncAperte.length} cantieri con ritorno previsto, ${d.richieste.length} richieste in attesa, ${d.sospesi.length} altri incarichi in sospeso.`,
+      sintesi: `Incarico mensile n° ${inc.id} a ${nomeTec(t)}: ${d.senzaElenco ? `elenco dei cantieri da richiudere non riportato, scelta della segreteria (nello scadenzario ${d.ncNonRiportati})` : `${d.ncAperte.length} cantieri con ritorno previsto`}, ${d.richieste.length} richieste in attesa, ${d.sospesi.length} altri incarichi in sospeso.`,
       ufficio: 'Segreteria Area Sicurezza e Salute', mezzo: 'e-mail',
       tipo_doc_id: TIPO_DOC_LETTERA, tipo_doc_txt: 'Comunicazione visite mensili al tecnico', cartella: percorso,
     } });
