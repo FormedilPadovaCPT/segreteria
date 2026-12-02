@@ -51,3 +51,14 @@ test('l\'IPC della lettera ha i colori del verbale e la colonna non taglia «MED
   assert.ok(doc.includes("['IPC', DX - 38]"), 'colonna IPC più larga');
   assert.ok(doc.includes('const col = COLORI_IPC[String(r.ipc'), 'il colore si sceglie dall\'IPC della riga');
 });
+
+// (02/12/2026, chiesto dall'utente) al punto 9 esce l'account del tecnico al posto di nome.cognome@did…
+test('il punto 9 porta l\'account del tecnico, e solo se è un account did', () => {
+  const c = js.slice(js.indexOf('function conAccount'), js.indexOf('\n}\n', js.indexOf('function conAccount')) + 2);
+  const conAccount = new Function(`${c}; return conAccount;`)();
+  const testo = '9) Comunicazioni con l\'Area Sicurezza e Salute e per le visite in cantiere: utilizzare esclusivamente il proprio account nome.cognome@did.formedilpadova.it.';
+  assert.ok(conAccount(testo, 'Eros.Barellas@did.formedilpadova.it').endsWith('account eros.barellas@did.formedilpadova.it.'));
+  assert.equal(conAccount(testo, 'cpt@formedilpadova.it'), testo, 'un indirizzo che non è did lascia il segnaposto');
+  assert.equal(conAccount(testo, ''), testo, 'senza e-mail lascia il segnaposto');
+  assert.match(js, /testo: conAccount\(conf\.incarico_visite_testo \|\| '', t\.email\)/);
+});

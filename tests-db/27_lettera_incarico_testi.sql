@@ -13,7 +13,7 @@ begin
   assert t like 'Modalità visite e consulenze%', 'il testo fisso parte dalle modalità';
   assert t not like '%ATTENZIONE%' and t not like '%VERONESE%' and t not like '%The Builder%', 'tolto il blocco ATTENZIONE';
   assert t !~ '[\U0001F300-\U0001FAFF]', 'niente emoji: il PDF le stampava «??»';
-  assert t like '%9) Comunicazioni con il CPT%nome.cognome@did.formedilpadova.it%', 'account al punto 9';
+  assert t like '%9) Comunicazioni con l''Area Sicurezza e Salute%nome.cognome@did.formedilpadova.it%', 'account al punto 9 (CPT corretto il 02/12/2026)';
 
   select count(*) into n from public.s_config_storia;
   update public.s_config set valore = t || ' prova', updated_by = 'prova@test' where chiave = 'incarico_visite_testo';

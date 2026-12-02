@@ -324,7 +324,8 @@ async function apriTestoFisso() {
   apriDrawer('Testo fisso della lettera mensile', '', `
     <p class="hint">Esce in fondo a <strong>tutte</strong> le lettere di incarico, dopo l'avviso del mese e la nota del tecnico.
       Un cambio vale per le lettere che si preparano da adesso: quelle già protocollate restano come sono.
-      Le righe vuote separano i paragrafi; niente emoji, il PDF non le sa stampare.</p>
+      Le righe vuote separano i paragrafi; niente emoji, il PDF non le sa stampare.
+      Dove scrivete <code>nome.cognome@did.formedilpadova.it</code>, nella lettera di ciascun tecnico esce il suo account.</p>
     <div class="field"><textarea id="ft-tf" rows="16" style="font-family:inherit">${esc(cfg.valore || '')}</textarea></div>
     ${(st || []).length ? `<p class="hint">Ultimi cambi: ${(st || []).map((r) => `${dataIt(String(r.cambiato_il).slice(0, 10))} (${esc(r.cambiato_da || '?')})`).join(' · ')}</p>` : ''}
     <div class="drawer-azioni"><button type="button" class="btn btn-primary" id="ft-tf-salva">💾 Salva il testo fisso</button></div>`);
@@ -541,6 +542,15 @@ async function sospesiDelTecnico(t) {
 }
 
 /* cantieri con ritorno previsto e richieste in attesa, dal gestionale */
+/* (02/12/2026, chiesto dall'utente) nel testo fisso «nome.cognome@did.formedilpadova.it» è il segnaposto
+   dell'account: nella lettera di ciascun tecnico esce il suo indirizzo, se è un account did; altrimenti resta
+   com'è scritto, mai un indirizzo indovinato */
+function conAccount(testo, email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@did\.formedilpadova\.it$/.test(e)) return testo;
+  return String(testo).replace(/nome\.cognome@did\.formedilpadova\.it/gi, e);
+}
+
 async function datiLettera(t, inc) {
   const cognome = (t.tecnico_cognome || '').trim().toLowerCase();
   const [vs, { data: rqAll }, sospesi] = await Promise.all([
@@ -613,7 +623,7 @@ async function datiLettera(t, inc) {
   if (eAv) throw new Error('Non sono riuscito a leggere l\'avviso del mese: ' + eAv.message);
   return {
     tecnico: nomeTec(t), comuni: inc.comuni?.length ? inc.comuni : await comuniDi(t),
-    ncAperte, richieste: rq, sospesi, avviso: av?.testo || '', testo: conf.incarico_visite_testo || '', coordinatore: conf.coordinatore_nome || '',
+    ncAperte, richieste: rq, sospesi, avviso: av?.testo || '', testo: conAccount(conf.incarico_visite_testo || '', t.email), coordinatore: conf.coordinatore_nome || '',
   };
 }
 
