@@ -71,8 +71,8 @@ async function renderFatture(hostArg) {
       </table>
     </div>
     <p class="hint" style="margin-top:8px">Giro della fattura: <strong>ricevuta</strong> (segreteria la registra e la protocolla IN) →
-      <strong>verificata</strong> (controllo segreteria sui verbali del mese) → <strong>approvata</strong> dal coordinatore, o <strong>stand-by</strong> con motivo
-      → <strong>mandato</strong> all'Amministrazione → <strong>pagata</strong>. Il coordinatore approva anche dal gestionale visite.</p>`;
+      <strong>verificata</strong> (controllo segreteria sui verbali del mese) → <strong>approvata</strong> dalla segreteria quando nessun verbale la ferma, o <strong>stand-by</strong> con motivo
+      → <strong>mandato</strong> all'Amministrazione → <strong>pagata</strong>. Il coordinatore non approva la fattura: chiude nel gestionale visite i verbali che la fermano (dal 02/12/2026).</p>`;
 
   $('#ff-f').addEventListener('click', (e) => { const b = e.target.closest('[data-val]'); if (b) { filtroFatt = b.dataset.val; renderFatture(); } });
   $('#ff-tec').addEventListener('change', (e) => { impostaFiltroTec(e.target.value); renderFatture(); });
@@ -200,6 +200,10 @@ async function formFattura(f, prefill = {}) {
   });
 }
 
+/* (02/12/2026) l'avviso al Coordinatore parte solo se dei verbali fermano la fattura: per le altre la
+   funzione avviso-approvazione scrive «non serve: nessun verbale la ferma», che non è un avviso fallito */
+const avvisoNonServe = (esito) => String(esito || '').startsWith('non serve');
+
 export async function dettaglioFattura(id) {
   const { data: f } = await sb.from('s_fatture_tecnici').select('*').eq('id', id).single();
   if (!f) return toast('Fattura non trovata.', 'err');
@@ -224,15 +228,20 @@ export async function dettaglioFattura(id) {
     incDoc = data || null;
   }
 
+  /* (02/12/2026) ferma = un verbale la blocca nel database: «Approva» spento (il server la rifiuterebbe)
+     e l'avviso al Coordinatore ha senso solo qui */
+  const fermata = !blocco.error && (blocco.data || []).length > 0;
   apriDrawer(`Fattura n° ${f.id} — ${esc(f.numero || '')} — ${esc(f.tecnico_nome || '')}`, 'IN', `
     <div class="dt-quadro-riga"><span class="dt-dot ${(STATI_FATT[f.stato] || [''])[0]}"></span><span class="dt-quadro-req">Stato</span>
       <span class="dt-quadro-stato">${pill(STATI_FATT, f.stato)}${f.verificata_il ? ` · verificata ${dataIt(f.verificata_il)}` : ''}${f.approvata_il ? ` · approvata ${dataIt(f.approvata_il)} (${esc(f.approvata_da || '')})` : ''}${f.mandato_data ? ` · mandato ${dataIt(f.mandato_data)}` : ''}</span></div>
     ${f.stato === 'standby' ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>Stand-by:</strong> ${esc(f.standby_motivo || '')} — ${esc(f.standby_da || '')}${f.standby_il ? ` il ${dataIt(String(f.standby_il).slice(0, 10))}` : ''}. Il mandato non parte finché non si risolve (regola del controllo verbali).</div>` : ''}
     ${['ricevuta', 'verificata', 'standby'].includes(f.stato) || f.avviso_appr_il ? `<div class="dt-doc-riga"><strong>Avviso al coordinatore:</strong> ${f.avviso_appr_il
       ? `<span class="dt-cella dt-ok" style="padding:0 6px">inviato ${dataIt(String(f.avviso_appr_il).slice(0, 10))}</span> <span class="hint">a ${esc(f.avviso_appr_a || '')}</span>`
-      : f.avviso_appr_esito
-        ? `<span class="dt-cella dt-scaduto" style="padding:0 6px">non partito</span> <span class="hint">${esc(f.avviso_appr_esito)}</span>`
-        : '<span class="dt-cella dt-senzadata" style="padding:0 6px">non ancora</span> <span class="hint">parte da solo quando la segreteria la verifica</span>'}</div>` : ''}
+      : avvisoNonServe(f.avviso_appr_esito)
+        ? `<span class="dt-cella dt-senzadata" style="padding:0 6px">non serve</span> <span class="hint">alla verifica nessun verbale la fermava: la approva la segreteria</span>`
+        : f.avviso_appr_esito
+          ? `<span class="dt-cella dt-scaduto" style="padding:0 6px">non partito</span> <span class="hint">${esc(f.avviso_appr_esito)}</span>`
+          : '<span class="dt-cella dt-senzadata" style="padding:0 6px">non ancora</span> <span class="hint">parte da solo alla verifica, solo se dei verbali fermano la fattura</span>'}</div>` : ''}
     <div class="dt-doc-riga"><strong>Fattura:</strong> n° ${esc(f.numero || '—')}${f.data_fattura ? ` del ${dataIt(f.data_fattura)}` : ''} · ricevuta ${f.data_ricevimento ? dataIt(f.data_ricevimento) : '—'} · <strong>${euro(f.importo)}</strong>${f.imponibile != null ? ` (imponibile ${euro(f.imponibile)})` : ''}${f.cantieri_fatturati != null ? ` · ${f.cantieri_fatturati} cantieri` : ''}</div>
     <div class="dt-doc-riga"><strong>Mese:</strong> ${inc ? `<span data-inc="${inc.id}" style="cursor:pointer;text-decoration:underline">${MESI[inc.mese - 1]} ${inc.anno} — incarico n° ${inc.id}</span>` : '—'}
       · <strong>Protocollo IN:</strong> ${prot ? esc(codiceProtocollo(prot)) : '<span class="hint">non protocollata</span>'}</div>
@@ -250,9 +259,9 @@ export async function dettaglioFattura(id) {
       ${!f.protocollo_in_id && f.stato !== 'annullata' ? '<button class="btn btn-primary btn-sm" id="df-prot">📥 Protocolla IN (maschera precompilata)</button>' : ''}
       <button class="btn btn-ghost btn-sm" id="df-aggancia">🔗 Aggancia prestazioni aperte</button>
       ${['ricevuta', 'attesa'].includes(f.stato) ? '<button class="btn btn-ghost btn-sm" id="df-verif">✔ Verificata (segreteria)</button>' : ''}
-      ${['ricevuta', 'verificata', 'standby'].includes(f.stato) ? '<button class="btn btn-primary btn-sm" id="df-appr">✅ Approva (coordinatore)</button>' : ''}
+      ${['ricevuta', 'verificata', 'standby'].includes(f.stato) ? `<button class="btn btn-primary btn-sm" id="df-appr"${fermata ? ' disabled title="Prima il Coordinatore chiude i verbali che la fermano"' : ''}>✅ Approva</button>` : ''}
       ${['ricevuta', 'verificata', 'approvata'].includes(f.stato) ? '<button class="btn btn-ghost btn-sm" id="df-standby">⏸ Stand-by</button>' : ''}
-      ${['ricevuta', 'verificata', 'standby'].includes(f.stato) ? `<button class="btn btn-ghost btn-sm" id="df-avvisa">✉️ ${f.avviso_appr_il ? 'Avvisa di nuovo il coordinatore' : 'Avvisa il coordinatore'}</button>` : ''}
+      ${['ricevuta', 'verificata', 'standby'].includes(f.stato) && (fermata || blocco.error) ? `<button class="btn btn-ghost btn-sm" id="df-avvisa">✉️ ${f.avviso_appr_il ? 'Avvisa di nuovo il coordinatore' : 'Avvisa il coordinatore'}</button>` : ''}
       ${f.stato === 'mandato' ? '<button class="btn btn-ghost btn-sm" id="df-pagata">💰 Segna pagata</button>' : ''}
       ${f.mandato_id ? `<button class="btn btn-ghost btn-sm" id="df-mandato">🏦 Mandato n° ${f.mandato_id}</button>` : ''}
       <button class="btn btn-ghost btn-sm" id="df-mod">✏️ Modifica</button>
@@ -276,9 +285,11 @@ export async function dettaglioFattura(id) {
          È verificata: resta scritto il motivo e si ritenta da qui o dal
          cruscotto. */
       const esito = await avvisaCoordinatore([f.id]);
-      toast(esito.inviata ? `Fattura verificata: avviso al coordinatore inviato a ${esito.a}.`
-        : `Fattura verificata. ⚠️ Avviso al coordinatore NON partito: ${esito.errore || 'motivo non riportato'}`,
-      esito.inviata ? 'ok' : 'err');
+      const libera = (esito.senza_blocchi || []).includes(f.id);
+      toast(esito.inviata ? `Fattura verificata: dei verbali la fermano, avviso al coordinatore inviato a ${esito.a}.`
+        : libera ? 'Fattura verificata: nessun verbale la ferma, si può approvare.'
+          : `Fattura verificata. ⚠️ Avviso al coordinatore NON partito: ${esito.errore || 'motivo non riportato'}`,
+      esito.inviata || libera ? 'ok' : 'err');
     } catch (e) { toast(e.message, 'err'); } finally { attendi(btn, false); }
     await renderFatture(); dettaglioFattura(f.id);
   });

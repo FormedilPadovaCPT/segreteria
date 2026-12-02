@@ -1,5 +1,16 @@
 // Supabase Edge Function – avviso-approvazione
-// «C'è una fattura da approvare»: l'avviso al COORDINATORE (21/09/2026).
+// «Ci sono verbali che fermano la fattura»: l'avviso al COORDINATORE
+// (21/09/2026; riscritto il 02/12/2026).
+//
+// ⚠️ DAL 02/12/2026 IL COORDINATORE NON APPROVA LA FATTURA (deciso
+// dall'utente dopo la mail di De Marco sulla fattura 60 di Caon: l'avviso
+// gli chiedeva di approvare, e nell'app non c'era niente da approvare).
+// La approva la segreteria; il Coordinatore chiude i verbali che la
+// fermano. Quindi l'avviso parte SOLO per le fatture che un verbale ferma
+// (fattura_questioni_aperte) e li elenca; per le altre scrive in
+// avviso_appr_esito «non serve: nessun verbale la ferma» e non manda niente.
+// I verbali che il controllo del browser segnala senza decisione non li
+// vede (stanno in controllo-verbale.js): li mostra la Zona Coordinatore.
 //
 // ⚠️ QUESTA MAIL PARTE DA SOLA, ed è la seconda eccezione dichiarata alla
 // regola «le mail dell'ufficio le manda una persona» (la prima è
@@ -12,11 +23,12 @@
 //
 // Dove porta il pulsante: la Zona Coordinatore del GESTIONALE VISITE
 // (?vista=admin), non l'app Segreteria — il coordinatore nell'app
-// Segreteria non entra (regola del 17/09/2026). Lì ci sono «Approva» e
-// «Stand-by», che passano dalla RPC s_fattura_decisione.
+// Segreteria non entra (regola del 17/09/2026). Lì il riquadro «Fatture
+// ferme per verbali da sistemare» e i riquadri «Verbali da sistemare» e
+// «Visite fuori procedura», dove i verbali si chiudono.
 //
 // POST { fatture: number[], rimanda?: boolean }   (JWT della segreteria)
-//   → { ok, inviata, a, fatture, in_attesa, errore?, saltate }
+//   → { ok, inviata, a, fatture, senza_blocchi, errore?, saltate }
 //
 // Idempotente e a prova di due chiamate insieme: prima di spedire le
 // fatture si PRENOTANO (avviso_appr_dal, UPDATE condizionato che riesce
@@ -55,6 +67,8 @@ const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno',
   'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 const DA_APPROVARE = ['ricevuta', 'verificata', 'standby']
 const PRENOTAZIONE_MINUTI = 10
+/* l'esito scritto sulle fatture che nessun verbale ferma (02/12/2026): la segreteria lo legge nel dettaglio */
+const NON_SERVE = 'non serve: nessun verbale la ferma'
 const MAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 const dataIt = (iso?: string | null) => {
@@ -70,6 +84,7 @@ const toB64Url = (s: string) => {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
 }
 
+type Blocco = { fattura_id: number; visita_id: string; nr_verbale: string | null; motivo: string }
 type Fattura = {
   id: number; tecnico_nome: string | null; numero: string | null; stato: string
   data_fattura: string | null; data_ricevimento: string | null; importo: number | null
@@ -133,60 +148,65 @@ serve(async (req) => {
     const saltate = ids.length - fatture.length
     if (!fatture.length) return json({ ok: true, inviata: false, fatture: [], saltate })
 
-    const idsF = fatture.map((f) => f.id)
-    const incIds = [...new Set(fatture.map((f) => f.incarico_mensile_id).filter(Boolean))] as number[]
-    /* quante ne aspettano in tutto: è il numero che il coordinatore vede
-       aprendo la Zona Coordinatore, e dirlo evita il viaggio a vuoto */
-    const [{ data: ii }, { count: inAttesa }] = await Promise.all([
-      incIds.length ? sb.from('s_incarichi_mensili').select('id, anno, mese').in('id', incIds) : Promise.resolve({ data: [] }),
-      sb.from('s_fatture_tecnici').select('id', { count: 'exact', head: true })
-        .in('stato', DA_APPROVARE).not('importato_da_access', 'is', true),
-    ])
-    const incDi = Object.fromEntries((ii || []).map((i: Record<string, number>) => [i.id, i]))
-
-    /* prestazioni collegate e netto: lo stesso controllo che la segreteria
-       ha sotto gli occhi, così il coordinatore sa che cosa sta approvando */
-    const { data: pp } = await sb.from('s_prestazioni').select('fattura_id, importo').in('fattura_id', idsF)
-    const prestDi: Record<number, { n: number; netto: number }> = {}
-    for (const p of (pp || []) as { fattura_id: number; importo: number }[]) {
-      const k = prestDi[p.fattura_id] = prestDi[p.fattura_id] || { n: 0, netto: 0 }
-      k.n++; k.netto += Number(p.importo || 0)
+    /* (02/12/2026) CHE COSA LA FERMA: l'avviso parte solo per le fatture che un
+       verbale ferma (fattura_questioni_aperte, la stessa lettura del trigger che
+       rifiuta approvazione e mandato). Le altre non chiedono niente al
+       Coordinatore: le approva la segreteria, e per loro la mail non parte. */
+    const { data: bb, error: eBB } = await sb.rpc('fattura_questioni_aperte', { p_fatture: fatture.map((f) => f.id) })
+    if (eBB) {
+      /* lettura fallita ≠ niente che la ferma: si libera la prenotazione e si dice */
+      await sb.from('s_fatture_tecnici').update({ avviso_appr_dal: null }).in('id', fatture.map((f) => f.id))
+      throw new Error('Non sono riuscito a leggere i verbali che fermano la fattura: ' + eBB.message)
+    }
+    const blocchiDi: Record<number, Blocco[]> = {}
+    for (const b of (bb || []) as Blocco[]) (blocchiDi[b.fattura_id] = blocchiDi[b.fattura_id] || []).push(b)
+    const libere = fatture.filter((f) => !blocchiDi[f.id])
+    if (libere.length) {
+      await sb.from('s_fatture_tecnici').update({
+        avviso_appr_dal: null, avviso_appr_esito: `${NON_SERVE} (${new Date().toISOString().slice(0, 10)})`,
+      }).in('id', libere.map((f) => f.id))
+    }
+    const ferme = fatture.filter((f) => blocchiDi[f.id])
+    if (!ferme.length) {
+      return json({ ok: true, inviata: false, fatture: [], senza_blocchi: libere.map((f) => f.id), saltate,
+        errore: 'nessun verbale ferma la fattura: non serve avvisare il Coordinatore, la approva la segreteria' })
     }
 
-    const una = fatture.length === 1
-    const righe = fatture.map((f) => {
+    const idsF = ferme.map((f) => f.id)
+    const incIds = [...new Set(ferme.map((f) => f.incarico_mensile_id).filter(Boolean))] as number[]
+    const { data: ii } = incIds.length
+      ? await sb.from('s_incarichi_mensili').select('id, anno, mese').in('id', incIds)
+      : { data: [] }
+    const incDi = Object.fromEntries((ii || []).map((i: Record<string, number>) => [i.id, i]))
+
+    const una = ferme.length === 1
+    const righe = ferme.map((f) => {
       const inc = f.incarico_mensile_id ? incDi[f.incarico_mensile_id] as Record<string, number> | undefined : undefined
-      const k = prestDi[f.id] || { n: 0, netto: 0 }
       return `- ${f.tecnico_nome || '?'}: fattura n° ${f.numero || '?'}` +
         `${f.data_fattura ? ` del ${dataIt(f.data_fattura)}` : ''}` +
         `${inc ? ` (attività di ${MESI[inc.mese - 1]} ${inc.anno})` : ''}` +
         ` — ${euro(f.importo)}` +
-        `${k.n ? `, ${k.n} prestazioni collegate per ${euro(k.netto)} netti` : ', nessuna prestazione collegata'}` +
-        `${f.stato === 'standby' ? `\n  (era in stand-by: ${f.standby_motivo || 'motivo non registrato'})` : ''}`
+        blocchiDi[f.id].map((b) => `\n  · ${b.nr_verbale || 'verbale senza numero'}: ${b.motivo}`).join('')
     })
     const testo = [
       chi ? `Gentile ${chi},` : 'Buongiorno,',
       '',
       una
-        ? 'la segreteria ha verificato una fattura di un tecnico: aspetta la sua approvazione per andare in mandato di pagamento.'
-        : `la segreteria ha verificato ${fatture.length} fatture dei tecnici: aspettano la sua approvazione per andare in mandato di pagamento.`,
+        ? 'la segreteria ha verificato la fattura di un tecnico, ma alcuni verbali che copre non sono ancora chiusi: finché restano aperti la fattura non può andare in mandato di pagamento.'
+        : `la segreteria ha verificato ${ferme.length} fatture dei tecnici, ma alcuni verbali che coprono non sono ancora chiusi: finché restano aperti quelle fatture non possono andare in mandato di pagamento.`,
       righe.join('\n'),
       '',
-      'Si approva solo se tutte le attività del mese sono a posto; altrimenti stand-by con il motivo, e il mandato non parte finché non si risolve col tecnico.',
+      `Non serve approvare ${una ? 'la fattura' : 'le fatture'}: ${una ? 'la approva' : 'le approva'} la segreteria quando nessun verbale ${una ? 'la ferma' : 'le ferma'}. A Lei spetta chiudere questi verbali nella Zona Coordinatore del gestionale: in «Verbali da sistemare» (far passare o segnalare al tecnico) o in «Visite fuori procedura» (approvare o no).`,
       '',
-      ">>> Approva dall'app (si apre la Zona Coordinatore del gestionale visite):",
+      '>>> Apri la Zona Coordinatore del gestionale visite:',
       ZONA_COORDINATORE,
       '',
-      Number(inAttesa || 0) > fatture.length
-        ? `In tutto, nella Zona Coordinatore ci sono ${inAttesa} fatture in attesa.`
-        : '',
-      '',
       'Cordiali saluti.',
-    ].filter((r, i, arr) => !(r === '' && arr[i - 1] === '')).join('\n')
+    ].join('\n')
 
     const oggetto = oggettoUfficio(una
-      ? `Fattura da approvare n° ${fatture[0].numero || '?'} - ${fatture[0].tecnico_nome || ''}${chi ? ` - alla c.a. ${chi}` : ''}`
-      : `${fatture.length} fatture dei tecnici da approvare${chi ? ` - alla c.a. ${chi}` : ''}`)
+      ? `Verbali da sistemare per la fattura n° ${ferme[0].numero || '?'} - ${ferme[0].tecnico_nome || ''}${chi ? ` - alla c.a. ${chi}` : ''}`
+      : `Verbali da sistemare per ${ferme.length} fatture dei tecnici${chi ? ` - alla c.a. ${chi}` : ''}`)
 
     const logo = await caricaLogo()
     const sa = JSON.parse(Deno.env.get('GOOGLE_SERVICE_ACCOUNT_JSON') || '{}')
@@ -214,13 +234,13 @@ serve(async (req) => {
         avviso_appr_il: new Date().toISOString(), avviso_appr_a: [a, ...cc].join(', '),
         avviso_appr_esito: logo.ok ? 'inviato' : `inviato (senza logo: ${logo.motivo})`, avviso_appr_dal: null,
       }).in('id', idsF)
-      return json({ ok: true, inviata: true, a, cc, fatture: idsF, in_attesa: inAttesa || 0, saltate })
+      return json({ ok: true, inviata: true, a, cc, fatture: idsF, senza_blocchi: libere.map((f) => f.id), saltate })
     } catch (e) {
       const msg = (e as Error).message
       await sb.from('s_fatture_tecnici').update({
         avviso_appr_dal: null, avviso_appr_esito: `non inviato: ${msg}`.slice(0, 500),
       }).in('id', idsF)
-      return json({ ok: false, inviata: false, fatture: idsF, saltate, errore: msg })
+      return json({ ok: false, inviata: false, fatture: idsF, senza_blocchi: libere.map((f) => f.id), saltate, errore: msg })
     }
   } catch (e) {
     console.error('avviso-approvazione:', e)

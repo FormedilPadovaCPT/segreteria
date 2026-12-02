@@ -330,7 +330,9 @@ export async function render() {
     ftDaLavorare = (ft || []).filter((f) => ['ricevuta', 'verificata'].includes(f.stato));
     ftDaMandato = (ft || []).filter((f) => f.stato === 'approvata').length;
     ftStandby = (ft || []).filter((f) => f.stato === 'standby').length;
-    avvisiApprNonPartiti = (ft || []).filter((f) => ['ricevuta', 'verificata'].includes(f.stato) && !f.avviso_appr_il && f.avviso_appr_esito);
+    /* «non serve» (02/12/2026): nessun verbale fermava la fattura, l'avviso non doveva partire */
+    avvisiApprNonPartiti = (ft || []).filter((f) => ['ricevuta', 'verificata'].includes(f.stato) && !f.avviso_appr_il && f.avviso_appr_esito
+      && !String(f.avviso_appr_esito).startsWith('non serve'));
     const [{ count: nv, error: eNv }, { data: av, error: eAv }] = await Promise.all([
       sb.from('s_mandati_pagamento').select('id', { count: 'exact', head: true }).is('visto_il', null),
       sb.from('s_fatture_tecnici').select('id, tecnico_nome, numero, mandato_id, avviso_pagamento_esito')
@@ -1033,7 +1035,7 @@ export async function render() {
           <div class="hm-riga" data-vista="fatture-tecnici" data-id="${f.id}"><span>🧾</span>
             <span><strong>${esc(f.tecnico_nome || '?')}</strong> — fattura n° ${esc(f.numero || '?')} · ${Number(f.importo || 0).toLocaleString('it-IT', { minimumFractionDigits: 2 })} €</span>
             <span class="hint">${esc(f.stato)}</span></div>`).join('')}
-        <div class="hm-riga" data-goto="fatture-tecnici"><span>✅</span><span>Approvate dal coordinatore, da mettere in mandato</span><span class="hm-mini">${ftDaMandato}</span></div>
+        <div class="hm-riga" data-goto="fatture-tecnici"><span>✅</span><span>Approvate, da mettere in mandato</span><span class="hm-mini">${ftDaMandato}</span></div>
         ${ftStandby ? `<div class="hm-riga" data-goto="fatture-tecnici"><span>⏸</span><span>In stand-by (anomalia da risolvere col tecnico)</span><span class="hm-mini">${ftStandby}</span></div>` : ''}
         ${mandDaVedere ? `<div class="hm-riga" data-goto="amministrazione"><span>✍️</span><span>Mandati in attesa della presa visione dell'Amministrazione</span><span class="hm-mini">${mandDaVedere}</span></div>` : ''}
         ${avvisiApprNonPartiti.slice(0, 4).map((f) => `

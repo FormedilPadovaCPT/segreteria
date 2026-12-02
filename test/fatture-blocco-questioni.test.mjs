@@ -51,3 +51,33 @@ test('prima di protocollare il riepilogo chiede conferma, e non lo impedisce', (
   assert.ok(conferma > 0 && conferma < congela, 'la conferma viene prima del congelamento');
   assert.match(chiusura, /if \(ferme\.length && !confirm\(/);
 });
+
+// (02/12/2026, deciso dall'utente) La fattura la approva la SEGRETERIA; il Coordinatore chiude i verbali che la
+// fermano. Il database rifiuta s_fattura_decisione a chi non è segreteria (tests-db/59); qui si tiene fermo che
+// l'avviso al Coordinatore parta solo per le fatture ferme ed elenchi i verbali, e che la segreteria lo sappia.
+const avviso = leggi('supabase/functions/avviso-approvazione/index.ts');
+
+test('l\'avviso al Coordinatore parte solo se dei verbali fermano la fattura', () => {
+  const blocchi = avviso.indexOf("sb.rpc('fattura_questioni_aperte', { p_fatture: fatture.map((f) => f.id) })");
+  const invio = avviso.indexOf("gmail.googleapis.com/gmail/v1/users/me/messages/send");
+  assert.ok(blocchi > 0 && blocchi < invio, 'i blocchi si leggono prima di spedire');
+  assert.match(avviso, /if \(!ferme\.length\) \{\n\s+return json\(\{ ok: true, inviata: false/, 'senza verbali che la fermano la mail non parte');
+  assert.match(avviso, /if \(eBB\) \{[\s\S]{0,300}throw new Error\('Non sono riuscito a leggere i verbali/, 'una lettura fallita si dice, non diventa «niente che la ferma»');
+  assert.match(avviso, /const NON_SERVE = 'non serve: nessun verbale la ferma'/);
+});
+
+test('la mail elenca i verbali e non chiede di approvare la fattura', () => {
+  assert.match(avviso, /blocchiDi\[f\.id\]\.map\(\(b\) => `\\n  · \$\{b\.nr_verbale/);
+  assert.match(avviso, /Non serve approvare/);
+  assert.doesNotMatch(avviso, /aspetta la sua approvazione|aspettano la sua approvazione|Approva dall'app/);
+  assert.match(avviso, /`Verbali da sistemare per la fattura n° /);
+});
+
+test('nella segreteria «Approva» è della segreteria, spento se la fattura è ferma', () => {
+  assert.doesNotMatch(fatture, /Approva \(coordinatore\)/);
+  assert.match(fatture, /id="df-appr"\$\{fermata \? ' disabled/);
+  assert.match(fatture, /&& \(fermata \|\| blocco\.error\) \? `<button class="btn btn-ghost btn-sm" id="df-avvisa">/, 'l\'avviso si rimanda solo se ha qualcosa da dire');
+  assert.match(fatture, /avvisoNonServe\(f\.avviso_appr_esito\)/, '«non serve» non è un avviso fallito');
+  const home = leggi('js/home.js');
+  assert.match(home, /!String\(f\.avviso_appr_esito\)\.startsWith\('non serve'\)/, 'e il cruscotto non lo conta fra i non partiti');
+});
