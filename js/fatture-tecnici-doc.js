@@ -25,6 +25,15 @@
 import { apriCarta } from './segnalazioni-doc.js';
 import { dataIt, siglaProtocollo, spezza, taglia, testoPdf } from './comune.js';
 import { ENTE } from './config.js';
+import { pdfLib } from './cdn.js';
+
+/* i colori dell'IPC come nel verbale PDF del gestionale (gestionale-visite/verbale-pdf.js) */
+const COLORI_IPC = {
+  ALTO: { pieno: [200, 30, 30], tinta: [252, 235, 235] },
+  MEDIO: { pieno: [231, 80, 15], tinta: [255, 241, 230] },
+  BASSO: { pieno: [210, 170, 0], tinta: [255, 250, 225] },
+  NR: { pieno: [39, 174, 96], tinta: [233, 246, 236] },
+};
 
 const SX = 57;
 const DX = 538;
@@ -131,14 +140,23 @@ export async function pdfLetteraIncarico(inc, prot, d) {
   if (d.senzaElenco) {
     /* niente */
   } else if (d.ncAperte?.length) {
-    const larg = intestaTabella(c, [['Verbale', SX + 4], ['Ultima visita', SX + 62], ['Ritorno', SX + 122], ['Impresa', SX + 178], ['Comune', SX + 370], ['IPC', DX - 28]]);
+    const { rgb } = await pdfLib();
+    const larg = intestaTabella(c, [['Verbale', SX + 4], ['Ultima visita', SX + 62], ['Ritorno', SX + 122], ['Impresa', SX + 178], ['Comune', SX + 370], ['IPC', DX - 38]]);
     for (const r of d.ncAperte) {
       c.serve(14);
       const y = c.stato.y;
       const t = (s, x, f = c.font) => c.stato.pagina.drawText(taglia(f, 7.8, testoPdf(String(s ?? '')), larg[x]), { x, y, size: 7.8, font: f, color: c.nero });
       t(r.nr_verbale, SX + 4); t(dataIt(r.data_visita), SX + 62);
       t(r.ritorno ? dataIt(r.ritorno) + (r.calcolata ? ' *' : '') : '—', SX + 122, c.bold);
-      t(r.impresa || '', SX + 178); t(r.comune || '', SX + 370); t(r.ipc || '', DX - 28, c.bold);
+      t(r.impresa || '', SX + 178); t(r.comune || '', SX + 370);
+      /* (02/12/2026, chiesto dall'utente) l'IPC col suo colore, gli stessi del verbale PDF del gestionale:
+         testo nel colore pieno su un fondo tenue. Prima la colonna era larga 24 punti e «MEDIO» usciva tagliato */
+      const col = COLORI_IPC[String(r.ipc || '').toUpperCase()];
+      if (col) {
+        const w = c.bold.widthOfTextAtSize(r.ipc, 7.8);
+        c.stato.pagina.drawRectangle({ x: DX - 40, y: y - 2.5, width: w + 4, height: 10, color: rgb(...col.tinta.map((v) => v / 255)) });
+        c.stato.pagina.drawText(r.ipc, { x: DX - 38, y, size: 7.8, font: c.bold, color: rgb(...col.pieno.map((v) => v / 255)) });
+      } else t(r.ipc || '', DX - 38, c.bold);
       c.stato.pagina.drawLine({ start: { x: SX, y: y - 4 }, end: { x: DX, y: y - 4 }, thickness: 0.4, color: c.grigioChiaro });
       c.stato.y -= 12.5;
     }

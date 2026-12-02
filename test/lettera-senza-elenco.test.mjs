@@ -41,3 +41,13 @@ test('il protocollo dice che l\'elenco non è riportato, e c\'è la nuvoletta', 
   assert.match(js, /elenco dei cantieri da richiudere non riportato, scelta della segreteria/);
   assert.match(aiuto, /'fi-senza-elenco':/);
 });
+
+// (02/12/2026, chiesto dall'utente) nella tabella dei rientri l'IPC esce col suo colore, gli stessi del verbale PDF
+// (i colori sono quelli di gestionale-visite/verbale-pdf.js: ALTO 200,30,30; MEDIO 231,80,15; BASSO 210,170,0)
+test('l\'IPC della lettera ha i colori del verbale e la colonna non taglia «MEDIO»', () => {
+  assert.ok(doc.includes('ALTO: { pieno: [200, 30, 30]'), 'ALTO');
+  assert.ok(doc.includes('MEDIO: { pieno: [231, 80, 15]'), 'MEDIO');
+  assert.ok(doc.includes('BASSO: { pieno: [210, 170, 0]'), 'BASSO');
+  assert.ok(doc.includes("['IPC', DX - 38]"), 'colonna IPC più larga');
+  assert.ok(doc.includes('const col = COLORI_IPC[String(r.ipc'), 'il colore si sceglie dall\'IPC della riga');
+});
