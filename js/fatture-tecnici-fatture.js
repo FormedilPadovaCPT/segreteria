@@ -278,7 +278,7 @@ export async function dettaglioFattura(id) {
     ${tabellaPrestazioni(prest, [f])}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">
       ${!f.protocollo_in_id && f.stato !== 'annullata' ? '<button class="btn btn-primary btn-sm" id="df-prot">📥 Protocolla IN (maschera precompilata)</button>' : ''}
-      <button class="btn btn-ghost btn-sm" id="df-aggancia">🔗 Aggancia prestazioni aperte</button>
+      ${FATTURA_APERTA.includes(f.stato) ? '<button class="btn btn-ghost btn-sm" id="df-aggancia">🔗 Aggancia prestazioni aperte</button>' : ''}
       ${['ricevuta', 'attesa'].includes(f.stato) ? '<button class="btn btn-ghost btn-sm" id="df-verif">✔ Verificata (segreteria)</button>' : ''}
       ${['ricevuta', 'verificata', 'standby'].includes(f.stato) ? `<button class="btn btn-primary btn-sm" id="df-appr"${approvaSpento ? ` disabled title="${esc(approvaSpento)}"` : ''}>✅ Approva</button>` : ''}
       ${['ricevuta', 'verificata', 'approvata'].includes(f.stato) ? '<button class="btn btn-ghost btn-sm" id="df-standby">⏸ Stand-by</button>' : ''}
@@ -416,7 +416,13 @@ async function chiudiSeTuttoFatturato(incaricoId) {
   return true;
 }
 
+/* (03/12/2026, controllo di coerenza, punto B2) Le prestazioni si agganciano solo a una fattura ancora aperta: su una
+   fattura approvata, nel mandato, pagata o chiusa finirebbero in pagamento senza passare dal controllo dei verbali.
+   Lo stesso confine lo tiene il database (trigger s_tg_prestazione_fattura_aperta). */
+const FATTURA_APERTA = ['ricevuta', 'attesa', 'verificata', 'standby'];
+
 async function agganciaPrestazioni(f) {
+  if (!FATTURA_APERTA.includes(f.stato)) return toast(`La fattura è «${f.stato}»: le prestazioni si agganciano solo prima dell'approvazione.`, 'err');
   const { data: aperte, error: errAp } = await sb.from('s_prestazioni').select('*').eq('tecnico_id', f.tecnico_id)
     .is('fattura_id', null).is('chiusa_il', null).order('data', { ascending: false }).limit(300);
   /* lettura fallita ≠ «nessuna prestazione aperta» (26/09/2026) */

@@ -68,6 +68,22 @@ async function renderPrestazioni(hostArg) {
   host.querySelectorAll('tbody tr[data-id]').forEach((tr) => tr.addEventListener('click', () => formPrestazione(righe.find((p) => p.id === Number(tr.dataset.id)))));
 }
 
+/* (03/12/2026, controllo di coerenza, punto B2) Le fatture fra cui scegliere: si aggancia solo a una ancora aperta
+   (le altre si vedono, spente); la fattura che la prestazione ha già c'è sempre, anche se non è fra le ultime 40,
+   così aprire e salvare non la stacca. Il database rifiuta comunque l'aggancio a una fattura chiusa. */
+const FATTURA_APERTA = ['ricevuta', 'attesa', 'verificata', 'standby'];
+function opzioniFattura(ff, p) {
+  const cur = p?.fattura_id != null ? String(p.fattura_id) : '';
+  const righe = [...ff];
+  if (cur && !righe.some((f) => String(f.id) === cur)) righe.unshift({ id: p.fattura_id, numero: null, stato: 'già collegata' });
+  return righe.map((f) => {
+    const sua = String(f.id) === cur;
+    const spenta = !sua && !FATTURA_APERTA.includes(f.stato);
+    const quando = f.data_fattura || f.data_ricevimento;
+    return `<option value="${f.id}" ${sua ? 'selected' : ''}${spenta ? ' disabled' : ''}>n° ${esc(f.numero || '?')}${quando ? ` del ${dataIt(quando)}` : ''} (${esc(f.stato)}) — id ${f.id}</option>`;
+  }).join('');
+}
+
 async function formPrestazione(p) {
   const tecId = p?.tecnico_id || filtroTec || tecnici[0]?.tecnico_id;
   const [{ data: ff }, { data: mm }] = await Promise.all([
@@ -83,7 +99,7 @@ async function formPrestazione(p) {
       <div class="field full"><label>Descrizione *</label><input id="pp-desc" value="${esc(p?.descrizione || '')}"></div>
       <div class="field"><label>Importo netto *</label><input type="number" step="0.01" id="pp-imp" value="${p?.importo ?? ''}"></div>
       <div class="field"><label>Mese di incarico</label><select id="pp-inc"><option value="">—</option>${(mm || []).map((m) => `<option value="${m.id}" ${String(m.id) === String(p?.incarico_mensile_id || '') ? 'selected' : ''}>${MESI[m.mese - 1]} ${m.anno} — n° ${m.id}</option>`).join('')}</select></div>
-      <div class="field full"><label>Pagata con la fattura</label><select id="pp-f"><option value="">— aperta, ancora da fatturare —</option>${(ff || []).map((f) => `<option value="${f.id}" ${String(f.id) === String(p?.fattura_id || '') ? 'selected' : ''}>n° ${esc(f.numero || '?')} del ${dataIt(f.data_fattura || f.data_ricevimento)} (${f.stato}) — id ${f.id}</option>`).join('')}</select></div>
+      <div class="field full"><label>Pagata con la fattura</label><select id="pp-f"><option value="">— aperta, ancora da fatturare —</option>${opzioniFattura(ff || [], p)}</select></div>
       <div class="field full"><label>Note</label><input id="pp-note" value="${esc(p?.note || '')}"></div>
     </div>
     ${p?.chiusa_il ? `<div class="dt-doc-riga" style="color:#a01f00;margin-top:10px"><strong>Chiusa il ${dataIt(String(p.chiusa_il).slice(0, 10))}</strong>
