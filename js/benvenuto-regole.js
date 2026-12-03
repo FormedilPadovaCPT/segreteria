@@ -86,12 +86,21 @@ export function htmlConCid(html) {
   return { html: out, cid };
 }
 
+/* Toglie quello che `re` trova finché non ne resta: una passata sola lascia un
+   tag ricomposto dai pezzi intorno (es. «<sty<style></style>le>»). */
+function togliFinoAFermo(s, re, sost = '') {
+  let prima;
+  do { prima = s; s = s.replace(re, sost); } while (s !== prima);
+  return s;
+}
+
 /* Il testo semplice della mail, per chi non legge l'HTML e per il protocollo */
 export function testoSemplice(html) {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/g, '').replace(/<title>[\s\S]*?<\/title>/g, '')
-    .replace(/<a [^>]*href="(https?:[^"]+)"[^>]*>([^<]*)<\/a>/g, '$2 ($1)')
-    .replace(/<(br|\/p|\/h2|\/tr|\/span|\/a)[^>]*>/g, '\n').replace(/<[^>]+>/g, '')
+  let t = togliFinoAFermo(html, /<style[\s\S]*?<\/style\s*>/gi);
+  t = togliFinoAFermo(t, /<title>[\s\S]*?<\/title\s*>/gi);
+  t = t.replace(/<a [^>]*href="(https?:[^"]+)"[^>]*>([^<]*)<\/a>/g, '$2 ($1)')
+    .replace(/<(br|\/p|\/h2|\/tr|\/span|\/a)[^>]*>/g, '\n');
+  return togliFinoAFermo(t, /<[^>]+>/g)
     .replace(/&middot;/g, '·').replace(/&rsaquo;/g, '›').replace(/&raquo;/g, '»').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
     .split('\n').map((r) => r.trim()).filter(Boolean)
     .map((r) => r.replace(/^›(\S)/, '› $1'))

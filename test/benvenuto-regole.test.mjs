@@ -69,6 +69,13 @@ test('la mail approvata: immagini in cid, oggetto, riquadro stage con tutor.st',
   assert.ok(!/Scuola Edile CPT/.test(MAIL_BENVENUTO_HTML), 'la denominazione è FORMEDIL PADOVA');
 });
 
+test('testo semplice: niente tag ricomposti da una passata sola', () => {
+  const t = testoSemplice('<p>Ciao</p><sty<style>x</style>le>nascosto</style><<b>i>ok');
+  assert.ok(!t.includes('<'), t);
+  assert.ok(!t.includes('nascosto'), t);
+  assert.ok(t.includes('Ciao'));
+});
+
 test('testo per il protocollo: completo, senza firma in fondo', () => {
   const t = corpoSenzaFirma(testoSemplice(MAIL_BENVENUTO_HTML));
   assert.ok(t.includes('Gentile Impresa,'));
