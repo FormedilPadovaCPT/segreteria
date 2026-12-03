@@ -454,9 +454,12 @@ export async function apriCorso(id, scheda) {
   }
   /* l'indirizzo dell'impresa serve alla mail che chiede i dati */
   const impIds = [...new Set((iscritti || []).map((i) => i.impresa_id).filter(Boolean))];
+  /* (03/12/2026, controllo di coerenza) la colonna è impresa_email_ref: «email» in imprese non esiste, la lettura
+     falliva in silenzio e la mail che chiede i dati non trovava mai l'indirizzo dell'impresa. Ora l'errore si dice. */
   const impDi = {};
   if (impIds.length) {
-    const { data: ii } = await sb.from('imprese').select('impresa_id, email').in('impresa_id', impIds);
+    const { data: ii, error: eImp } = await sb.from('imprese').select('impresa_id, email:impresa_email_ref').in('impresa_id', impIds);
+    if (eImp) toast('Non sono riuscito a leggere gli indirizzi delle imprese: ' + eImp.message, 'err');
     for (const x of ii || []) impDi[x.impresa_id] = x;
   }
   const esitoDati = {};

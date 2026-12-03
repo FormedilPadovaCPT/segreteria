@@ -192,3 +192,23 @@ test('il codice della firma: solo con le firme dal QR aperte, e ben in vista', (
   assert.match(tg.firmaHtml, /BIANCHI LUCA<\/td><td[^>]*><span[^>]*font-size:26px[^>]*>M3Q8T</);
   assert.ok(!/<script|onerror/i.test(firmaPresenza([{ nominativo: '<script>x</script>', codice: 'AAAAA' }], G1).html), 'i nomi si scrivono come testo');
 });
+
+// (03/12/2026, controllo di coerenza) In «imprese» la colonna dell'e-mail è impresa_email_ref: «email» non esiste.
+// La funzione promemoria-corsi la chiedeva e falliva per ogni iscritto con un'impresa (promemoria delle lezioni,
+// eccezione 5, e conferma d'iscrizione, eccezione 13); la pagina Corsi la chiedeva senza leggere l'errore.
+test('l\'indirizzo dell\'impresa si legge da impresa_email_ref', async () => {
+  const fs = await import('node:fs');
+  const leggi = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const fn = leggi('supabase/functions/promemoria-corsi/index.ts');
+  const pagina = leggi('js/corsi.js');
+  for (const [nome, src] of [['promemoria-corsi', fn], ['corsi.js', pagina]]) {
+    const letture = (src.match(/from\('imprese'\)\.select\('[^']*'\)/g) || []).filter((l) => /mail/.test(l));
+    assert.ok(letture.length > 0, `${nome}: trovo la lettura delle imprese`);
+    for (const l of letture) {
+      assert.ok(!/[' ,]email[',]/.test(l.replace(/email:impresa_email_ref/, '')), `${nome}: niente colonna «email» in imprese (${l})`);
+      assert.ok(/email:impresa_email_ref/.test(l), `${nome}: l'indirizzo viene da impresa_email_ref`);
+    }
+  }
+  assert.equal((fn.match(/email:impresa_email_ref/g) || []).length, 2, 'promemoria e conferma d\'iscrizione');
+  assert.match(pagina, /error: eImp \} = await sb\.from\('imprese'\)[\s\S]{0,200}if \(eImp\) toast\(/, 'la pagina Corsi dice se la lettura fallisce');
+});

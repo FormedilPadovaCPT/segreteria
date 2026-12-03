@@ -138,7 +138,7 @@ async function confermaIscrizione(sb: ReturnType<typeof createClient>, iscrizion
   const impIds = [...new Set(iscritti.map((i) => i.impresa_id).filter(Boolean))] as string[]
   const [rp, ri] = await Promise.all([
     pIds.length ? sb.from('persone').select('persona_id, email, email2').in('persona_id', pIds) : Promise.resolve({ data: [], error: null }),
-    impIds.length ? sb.from('imprese').select('impresa_id, email').in('impresa_id', impIds) : Promise.resolve({ data: [], error: null }),
+    impIds.length ? sb.from('imprese').select('impresa_id, email:impresa_email_ref').in('impresa_id', impIds) : Promise.resolve({ data: [], error: null }),
   ])
   if (rp.error) throw new Error('Non sono riuscito a leggere le persone: ' + rp.error.message)
   if (ri.error) throw new Error('Non sono riuscito a leggere le imprese: ' + ri.error.message)
@@ -354,7 +354,7 @@ serve(async (req) => {
       const impIds = [...new Set(iscritti.map((i) => i.impresa_id).filter(Boolean))] as string[]
       const [rp, ri, rq] = await Promise.all([
         pIds.length ? sb.from('persone').select('persona_id, email, email2').in('persona_id', pIds) : Promise.resolve({ data: [], error: null }),
-        impIds.length ? sb.from('imprese').select('impresa_id, email').in('impresa_id', impIds) : Promise.resolve({ data: [], error: null }),
+        impIds.length ? sb.from('imprese').select('impresa_id, email:impresa_email_ref').in('impresa_id', impIds) : Promise.resolve({ data: [], error: null }),
         sb.from('s_corsi_promemoria').select('id, giornata_id, iscritto_id, data_lezione, prenotato_il, inviato_il, esito')
           .in('giornata_id', lezioni.map((g) => g.id)),
       ])
