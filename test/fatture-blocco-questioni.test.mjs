@@ -59,7 +59,10 @@ test('prima di protocollare il riepilogo chiede conferma, e non lo impedisce', (
 const avviso = leggi('supabase/functions/avviso-approvazione/index.ts');
 
 test('l\'avviso al Coordinatore parte solo se dei verbali fermano la fattura', () => {
-  const blocchi = avviso.indexOf("sb.rpc('fattura_questioni_aperte', { p_fatture: fatture.map((f) => f.id) })");
+  const blocchi = avviso.indexOf("sbUtente.rpc('fattura_questioni_aperte', { p_fatture: fatture.map((f) => f.id) })");
+  /* (03/12/2026) come l'utente: con la chiave di servizio visite_pendenze_aperte non risponde (nessun ruolo nel
+     JWT) e l'elenco tornava sempre vuoto, quindi la mail non partiva mai */
+  assert.ok(!/\bsb\.rpc\('fattura_questioni_aperte'/.test(avviso), 'mai con la chiave di servizio');
   const invio = avviso.indexOf("gmail.googleapis.com/gmail/v1/users/me/messages/send");
   assert.ok(blocchi > 0 && blocchi < invio, 'i blocchi si leggono prima di spedire');
   assert.match(avviso, /if \(!ferme\.length\) \{\n\s+return json\(\{ ok: true, inviata: false/, 'senza verbali che la fermano la mail non parte');

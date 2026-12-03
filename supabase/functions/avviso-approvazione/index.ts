@@ -151,8 +151,13 @@ serve(async (req) => {
     /* (02/12/2026) CHE COSA LA FERMA: l'avviso parte solo per le fatture che un
        verbale ferma (fattura_questioni_aperte, la stessa lettura del trigger che
        rifiuta approvazione e mandato). Le altre non chiedono niente al
-       Coordinatore: le approva la segreteria, e per loro la mail non parte. */
-    const { data: bb, error: eBB } = await sb.rpc('fattura_questioni_aperte', { p_fatture: fatture.map((f) => f.id) })
+       Coordinatore: le approva la segreteria, e per loro la mail non parte.
+       (03/12/2026, controllo di coerenza) SI LEGGE COME L'UTENTE, non con la chiave
+       di servizio: visite_pendenze_aperte risponde solo a chi ha un ruolo
+       (is_segreteria e simili, che guardano l'e-mail del JWT), e con la chiave di
+       servizio restituiva zero righe in silenzio. Risultato: nessuna fattura risultava
+       ferma e la mail al Coordinatore non partiva mai. */
+    const { data: bb, error: eBB } = await sbUtente.rpc('fattura_questioni_aperte', { p_fatture: fatture.map((f) => f.id) })
     if (eBB) {
       /* lettura fallita ≠ niente che la ferma: si libera la prenotazione e si dice */
       await sb.from('s_fatture_tecnici').update({ avviso_appr_dal: null }).in('id', fatture.map((f) => f.id))
