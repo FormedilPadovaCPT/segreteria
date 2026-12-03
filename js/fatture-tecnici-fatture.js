@@ -123,7 +123,7 @@ async function formFattura(f, prefill = {}) {
         <span class="hint">Toglila se la fattura ne copre solo una parte, o se copre anche altri mesi:
         le prestazioni si scelgono poi una per una dal dettaglio, con «🔗 Aggancia prestazioni aperte».</span></span></label>`}
     <div style="display:flex;gap:8px;justify-content:space-between;margin-top:12px">
-      <div>${f ? '<button class="btn btn-ghost" id="ff-annulla">🗑 Annulla la fattura</button>' : ''}</div>
+      <div>${f && FATTURA_APERTA.includes(f.stato) ? '<button class="btn btn-ghost" id="ff-annulla">🗑 Annulla la fattura</button>' : ''}</div>
       <button class="btn btn-primary" id="ff-salva">💾 ${f ? 'Salva' : 'Registra la fattura'}</button>
     </div>
     <p class="hint" style="margin-top:8px">La prestazione è il posto unico in cui si segna «con quale fattura è stata pagata»:
