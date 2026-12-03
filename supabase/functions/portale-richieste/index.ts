@@ -225,7 +225,7 @@ function perDb(d: Dati, spec: Spec): unknown {
     /* json: arriva come stringa e va in una colonna jsonb. Se non si legge,
        null: una risposta storta non deve far cadere l'intera richiesta. */
     case 'json': {
-      if (typeof v !== 'string' || v.length > 20000) return null
+      if (typeof v !== 'string' || v.length > MAX_JSON) return null
       try { const o = JSON.parse(v); return o && typeof o === 'object' ? o : null } catch { return null }
     }
     default: return testo(v)
@@ -904,8 +904,9 @@ const MODULI: Record<string, Modulo> = {
       referente: 'referente', email: 'email', telefono: 'telefono',
       /* ⚠️ Le anagrafiche viaggiano in un elenco JSON: il modulo ne manda
          quante ne servono, e il numero non e' noto quando si scrive il codice.
-         Il limite di 20.000 caratteri dello spec «json» tiene una trentina di
-         persone per invio — per un convegno piu' grande si manda piu' volte. */
+         Il limite dello spec «json» (MAX_JSON, 64 KB dal 03/12/2026; prima
+         20.000 caratteri, ma soloNote ne lasciava passare solo 4.000, cioe'
+         12-13 persone) tiene un centinaio di persone per invio. */
       persone: 'json:persone',
       note: 'note', privacy: 'privacy',
     },
@@ -1107,7 +1108,27 @@ const CHIAVI_SEMPRE = ['tipo_modulo', 'submission_id', 'timestamp', 'privacy', '
 const MAX_CHIAVI_EXTRA = 15
 const MAX_TESTO_EXTRA = 300
 const MAX_ELENCO_JSON = 256 * 1024
+/* (03/12/2026, controllo di coerenza) le chiavi «json:» della mappa (le persone di un'iscrizione, le risposte e le
+   domande dei questionari) passano INTERE, come gli elenchi «_json»: prima erano tagliate a MAX_TESTO come un testo
+   qualunque, il JSON tagliato non si leggeva più e la colonna restava vuota. Un'iscrizione oltre i 12-13 iscritti
+   arrivava senza l'elenco delle persone. Il limite è uno solo, qui e nel tipo 'json' di valore(). */
+const MAX_JSON = 64 * 1024
 const chiaviCache = new Map<Modulo, Set<string>>()
+const chiaviJsonCache = new Map<Modulo, Set<string>>()
+function chiaviJson(m: Modulo): Set<string> {
+  const pronte = chiaviJsonCache.get(m)
+  if (pronte) return pronte
+  const s = new Set<string>()
+  const guarda = (spec: string) => {
+    if (spec.startsWith('#')) return
+    const [tipo, chiavi] = parti(spec)
+    if (tipo === 'json') for (const k of chiavi.split('|')) s.add(k)
+  }
+  Object.values(m.colonne).forEach(guarda)
+  m.campi.forEach(([, spec]) => guarda(spec))
+  chiaviJsonCache.set(m, s)
+  return s
+}
 function chiaviNote(m: Modulo): Set<string> {
   const pronte = chiaviCache.get(m)
   if (pronte) return pronte
@@ -1122,6 +1143,7 @@ function chiaviNote(m: Modulo): Set<string> {
 }
 function soloNote(grezzo: Dati, m: Modulo): Dati {
   const note = chiaviNote(m)
+  const json = chiaviJson(m)
   const d: Dati = {}
   let extra = 0
   for (const [k, v] of Object.entries(grezzo)) {
@@ -1131,6 +1153,7 @@ function soloNote(grezzo: Dati, m: Modulo): Dati {
     let val: unknown
     if (nota && /base64$/.test(k)) val = typeof v === 'string' ? v : undefined
     else if (nota && /_json$/.test(k)) val = typeof v === 'string' && v.length <= MAX_ELENCO_JSON ? v : undefined
+    else if (nota && json.has(k)) val = typeof v === 'string' && v.length <= MAX_JSON ? v : undefined
     else if (typeof v === 'number' || typeof v === 'boolean') val = v
     else if (typeof v === 'string') val = v.slice(0, max)
     else if (Array.isArray(v)) val = v.map((x) => String(x ?? '')).join(', ').slice(0, max)
