@@ -29,6 +29,7 @@ import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, chiudiD
 import { siglaProtocollo } from './comune.js';
 import { risolviCartella, caricaByte } from './drive.js';
 import { scaricaEml, FIRMA_SEGRETERIA } from './eml.js';
+import { ENTE } from './protocollo-testo-mail.js';
 import { chiediFirma, firmeDi, scaricaFirmata, apriPdf, etichettaFirma, esitoAvvisi } from './firme.js';
 import {
   tecnicoVero, nominativo, periodo, testoLettera, testoPerProtocollo, nomeFile, cartellaTecnico,
@@ -121,7 +122,7 @@ export async function apriLettera(dopo) {
       if (!prot) {
         const { data, error } = await sb.rpc('s_crea_protocollo', { p: {
           direzione: 'OUT', data_prot: oggiIso(), data_doc: dataLettera,
-          persona: nominativo(affiancato), mittente_email: null,
+          persona: nominativo(affiancato), mittente_email: null, ...ENTE,
           oggetto: `Lettera di affiancamento nelle visite in cantiere a fini di formazione — ${nominativo(affiancato)}`,
           sintesi: `Affiancamento ${periodo(dal, al)} con ${tutori.map(nominativo).join(', ')}. Firma del Direttore, poi del tecnico per accettazione nell'app.`,
           note: testoPerProtocollo(testo),

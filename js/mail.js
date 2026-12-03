@@ -49,6 +49,8 @@ import {
   vociDaGruppo,
 } from './mail-indirizzi.js';
 import { collegaBarraFormato } from './testo-formato.js';
+import { noteDaMail } from './bozza-protocollata-testo.js';
+import { unisciNote, avvisoProtocolloIncompleto } from './protocollo-testo-mail.js';
 
 const CAMPI_PERSONA = 'persona_id, nome, cognome, titolo, email, email2, email3';
 
@@ -574,6 +576,23 @@ export async function apriDialogoMail(p, modo = 'avviso') {
       preparata_da: (await sb.auth.getUser()).data?.user?.email || null,
     });
     if (eStorico) toast('Mail pronta, ma non sono riuscito a registrarla nel protocollo: ' + eStorico.message, 'err');
+
+    /* (03/12/2026) il testo della mail protocollata va nelle note del protocollo, nella forma che
+       mailDaNote rilegge (regola del 02/10/2026): un riassunto o un campo vuoto si sostituiscono,
+       una mail già scritta resta e una mail nuova sullo stesso numero si accoda (unisciNote).
+       Poi si dice se il protocollo resta senza testo o senza impresa. */
+    if (protocollato) {
+      const nuova = noteDaMail({ to, cc, oggetto: data?.oggetto || $('#m-oggetto', bg).value.trim(), allegati: nomiAllegati,
+        saluto: $('#m-saluto', bg).value.trim(), messaggio: $('#m-msg', bg).value.trim() });
+      const note = unisciNote(p.note, nuova);
+      if (note !== unisciNote('', p.note)) {
+        const { error: eNote } = await sb.from('s_protocollo').update({ note }).eq('id', p.id);
+        if (eNote) toast('Mail pronta, ma il suo testo non è stato scritto nelle note del protocollo: ' + eNote.message, 'err');
+        else p.note = note;
+      }
+      const avvisoNote = avvisoProtocolloIncompleto(p, codiceProtocollo(p));
+      if (avvisoNote) setTimeout(() => toast(avvisoNote, 'err'), 3800);
+    }
 
     /* la risposta su un protocollo in entrata che non sapeva a chi
        rispondere: l'indirizzo scritto a mano in «A» resta sul protocollo,

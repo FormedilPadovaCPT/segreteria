@@ -578,6 +578,7 @@ ${FIRMA_SEGRETERIA}`;
   if (esito === 'iscritta' && competente?.email) cc.push(competente.email);
 
   scaricaEml({
+    protocollo: { id: prot.id, codice: codiceProtocollo(prot) },
     to: p.email || '',
     cc,
     oggetto: `Formedil Padova - Area Sicurezza e Salute - Invio comunicazione richiesta di affidamento al servizio RLST - ${siglaProtocollo(prot)}`,

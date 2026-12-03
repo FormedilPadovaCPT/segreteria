@@ -570,6 +570,7 @@ async function riscontroCompleto(p, btn) {
        (il giro della vecchia lettera DNL, descritto dall'utente) */
     const chi = p.ragione_sociale || [p.seg_titolo, p.seg_nome, p.seg_cognome].filter(Boolean).join(' ') || 'Gentile Segnalante';
     scaricaEml({
+      protocollo: { id: nuovo.id, codice: codiceProtocollo(nuovo) },
       to: p.email || '',
       cc: [p.comm_email].filter((m) => m && m !== p.email),
       oggetto: 'Formedil Padova - Area Sicurezza e Salute - Riscontro alla Vostra comunicazione di apertura cantiere',

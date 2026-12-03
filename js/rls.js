@@ -512,6 +512,7 @@ Distinti saluti.
 ${FIRMA_SEGRETERIA}`;
 
   scaricaEml({
+    protocollo: { id: prot.id, codice: codiceProtocollo(prot) },
     to: r.email || '',
     cc: CC_RISCONTRO,
     oggetto: `Formedil Padova - Area Sicurezza e Salute - Riscontro comunicazione nominativo RLS - ${siglaProtocollo(prot)}`,

@@ -22,6 +22,7 @@
 import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, codiceProtocollo, opzioniTendina, scrivi } from './core.js';
 import { risolviCartella, caricaByte, leggiByte } from './drive.js';
 import { scaricaEml, FIRMA_SEGRETERIA, collegaDoppioClickMail } from './eml.js';
+import { ENTE } from './protocollo-testo-mail.js';
 import { chiediFirma, scaricaFirmata, firmeDi, etichettaFirma, esitoAvvisi } from './firme.js';
 import { caricaTipologie, tipologieAttive, tipologiaDi, schedaVigenteDi, propostaDaTipologia, vistaTipologie, etichettaTipologia, apriPdfDocumento, mandaInFirmaProgetto, mandaInFirmaVerbale, STATI_SCHEDA } from './corsi-tipologie.js';
 /* la ricerca in anagrafica sta in un posto solo: la usa anche la
@@ -972,7 +973,7 @@ async function letteraIncarico(c, k, interventi, giornate, firma) {
         direzione: 'OUT',
         data_prot: oggiIso(),
         data_doc: k.data_incarico || oggiIso(),
-        persona: k.nominativo,
+        persona: k.nominativo, ...ENTE,
         oggetto: `Lettera di incarico per attività di docenza — ${c.titolo}`,
         sintesi: `Incarico ${QUALITA[k.qualita] || 'docenza'} corso n° ${c.id} (${TIPI[c.tipo] || c.tipo}): ${compenso}${!forfait(k) && k.corrispettivo ? `, corrispettivo € ${k.corrispettivo}` : ''}.`,
         ufficio: 'Segreteria Area Sicurezza e Salute',
@@ -1065,6 +1066,7 @@ async function mailLetteraFirmata(c, k, firma) {
       emailDoc = p?.email || '';
     }
     scaricaEml({
+      protocollo: { id: prot.id, codice: codiceProtocollo(prot) },
       to: emailDoc,
       oggetto: `Formedil Padova - Area Sicurezza e Salute - Lettera di incarico docenza ${codiceProtocollo(prot)} - ${c.titolo}`,
       corpo: `Egr. ${k.nominativo},

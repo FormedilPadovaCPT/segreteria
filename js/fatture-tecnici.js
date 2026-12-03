@@ -46,6 +46,7 @@ import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, chiudiD
 import { risolviCartella, creaCartella, caricaByte, cestina } from './drive.js';
 import { riepilogoRifacibile } from './comune.js';
 import { scaricaEml, FIRMA_SEGRETERIA } from './eml.js';
+import { ENTE } from './protocollo-testo-mail.js';
 import { MESI, TIPI_PRESTAZIONE, euro, lordoDi } from './fatture-tecnici-doc.js';
 /* le schede Fatture, Mandati e Prestazioni stanno in file loro (26/09/2026) */
 import { renderFatture, formFattura, dettaglioFattura } from './fatture-tecnici-fatture.js';
@@ -641,7 +642,7 @@ async function inviaLettera(t, inc, btn, opz = {}) {
       ? await sb.from('s_protocollo').select('*').eq('id', inc.lettera_protocollo_id).single()
       : await sb.rpc('s_crea_protocollo', { p: {
       direzione: 'OUT', data_prot: oggiIso(), data_doc: inc.data_lettera || oggiIso(),
-      persona: nomeTec(t), oggetto,
+      persona: nomeTec(t), oggetto, ...ENTE,
       note: `Cantieri assegnati: ${inc.cantieri_assegnati ?? 0}${inc.seconde_visite ? `, seconde visite: ${inc.seconde_visite}` : ''}${inc.altro ? `, altro: ${inc.altro}` : ''}. Comuni: ${(d.comuni || []).join(', ')}.${inc.note ? `\n${inc.note}` : ''}`,
       sintesi: `Incarico mensile n° ${inc.id} a ${nomeTec(t)}: ${d.senzaElenco ? `elenco dei cantieri da richiudere non riportato, scelta della segreteria (nello scadenzario ${d.ncNonRiportati})` : `${d.ncAperte.length} cantieri con ritorno previsto`}, ${d.richieste.length} richieste in attesa, ${d.sospesi.length} altri incarichi in sospeso.`,
       ufficio: 'Segreteria Area Sicurezza e Salute', mezzo: 'e-mail',
@@ -679,6 +680,7 @@ async function inviaLettera(t, inc, btn, opz = {}) {
     }).eq('id', inc.id), `${cod} è fatto e il PDF è su Drive, ma l'incarico mensile non lo riporta: NON ripremere (consumerebbe un altro numero), avvisa chi segue l'app`);
 
     scaricaEml({
+      protocollo: { id: prot.id, codice: codiceProtocollo(prot) },
       to: t.email, cc: [conf.coordinatore_email].filter(Boolean),
       oggetto: `FORMEDIL PADOVA - Area Sicurezza e Salute - ${oggetto} - ${codiceProtocollo(prot)} - alla c.a. ${nomeTec(t)}`,
       corpo: `Gent.mo ${nomeTec(t)},
@@ -1082,7 +1084,7 @@ async function congelaEInvia(t, inc, anno, mese, sel, fisc, note, btn) {
       prot = agg;
     } else {
       const { data: nuovoProt, error: errP } = await sb.rpc('s_crea_protocollo', { p: {
-        direzione: 'OUT', data_prot: oggiIso(), data_doc: oggiIso(), persona: nomeTec(t), oggetto,
+        direzione: 'OUT', data_prot: oggiIso(), data_doc: oggiIso(), persona: nomeTec(t), oggetto, ...ENTE,
         note: notaProt, sintesi: sintesiProt,
         ufficio: 'Segreteria Area Sicurezza e Salute', mezzo: 'e-mail',
         tipo_doc_id: TIPO_DOC_RIEPILOGO, tipo_doc_txt: 'Riepilogo attività da fatturare', cartella: percorso,
@@ -1123,6 +1125,7 @@ async function congelaEInvia(t, inc, anno, mese, sel, fisc, note, btn) {
     const perTipo = {};
     for (const r of sel) perTipo[r.tipo] = (perTipo[r.tipo] || 0) + 1;
     scaricaEml({
+      protocollo: { id: prot.id, codice: codiceProtocollo(prot), coda: protDaRifare ? `Riepilogo rifatto il ${dataIt(oggiIso())} sullo stesso numero: il precedente, del ${dataIt(protDaRifare.data_doc || protDaRifare.data_prot)}, non era stato spedito.` : '' },
       to: t.email, cc: [conf.amministrazione_email || 'amministrazione@formedilpadova.it'],
       oggetto: `FORMEDIL PADOVA - Area Sicurezza e Salute - ${oggetto} - ${codiceProtocollo(prot)} - alla c.a. ${nomeTec(t)}`,
       corpo: `Gent.mo ${nomeTec(t)},

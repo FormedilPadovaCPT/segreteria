@@ -17,6 +17,7 @@ import { CARTELLE_VAULT } from './cartelle-vault.js';
 import { collegaBarraFormato } from './testo-formato.js';
 import { mittenteDaFile } from './mittente-mail.js';
 import { dividiIndirizzi, EMAIL_VALIDA } from './mail-indirizzi.js';
+import { avvisoProtocolloIncompleto } from './protocollo-testo-mail.js';
 
 /* ── stato del modulo ─────────────────────────────────────── */
 const f = { direzione: '', testo: '', anno: '', tipo: '', ufficio: '', invio: '' };
@@ -1263,6 +1264,13 @@ async function salva(ev) {
   const direzione = $('#form-host').classList.contains('dir-IN') ? 'IN' : 'OUT';
   const { data: nuovo, error } = await sb.rpc('s_crea_protocollo', { p: { ...dati, direzione } });
   if (error) { attendi(btn, false); return toast('Protocollazione non riuscita: ' + error.message, 'err'); }
+
+  /* (03/12/2026) una mail protocollata porta il testo completo e l'impresa (regole del 02 e 03/10):
+     se manca qualcosa lo si dice subito, dopo il messaggio del salvataggio; il protocollo resta */
+  if (/mail/i.test(nuovo.mezzo || '')) {
+    const avviso = avvisoProtocolloIncompleto(nuovo, codiceProtocollo(nuovo));
+    if (avviso) setTimeout(() => toast(avviso, 'err'), 3800);
+  }
 
   /* s_crea_protocollo non conosce né l'invio né il gruppo: si scrivono subito dopo */
   const dopoCreazione = {};

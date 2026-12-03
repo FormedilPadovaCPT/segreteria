@@ -39,6 +39,7 @@ import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, chiudiD
 import { APP_URL } from './config.js';
 import { risolviCartella, caricaByte, leggiByte, idDaLink } from './drive.js';
 import { scaricaEml, FIRMA_SEGRETERIA } from './eml.js';
+import { CASSA } from './protocollo-testo-mail.js';
 import { RUBRICA_INTERNA } from './lookups.js';
 import { caricaPassi, passoHtml } from './passo-tecnico.js';
 import { dividiIndirizzi, EMAIL_VALIDA } from './mail-indirizzi.js';
@@ -914,6 +915,7 @@ async function riscaricaEml(p, btn) {
    resta per le pratiche vecchie, ma il testo è sempre la presa in carico. */
 function emlRiscontro(p, prot, tipo, allegati) {
   scaricaEml({
+    protocollo: { id: prot.id, codice: codiceProtocollo(prot) },
     to: p.email || '',
     cc: ['direzione@formedilpadova.it'],
     oggetto: `Formedil Padova - Area Sicurezza e Salute - Presa in carico segnalazione cantiere - ${siglaProtocollo(prot)}`,
@@ -956,7 +958,7 @@ async function preparaEsito(p, btn, ceiv) {
       direzione: 'OUT',
       data_prot: oggiIso(),
       data_doc: oggiIso(),
-      impresa_nome: null,
+      ...(!ceiv.ente || /veneto|c\.?e\.?i\.?v/i.test(ceiv.ente) ? CASSA : { impresa_nome: null }),
       persona: ceiv.ente || 'Cassa Edile Interprovinciale del Veneto',
       oggetto: `Esito del sopralluogo su segnalazione di cantiere${luogo ? ` — ${luogo}` : ''}`,
       note: esitoTesto,
@@ -1023,6 +1025,7 @@ async function riscaricaEsito(p, btn, ceiv) {
 function emlEsito(p, prot, a, cc, ceiv, allegati) {
   const co = emailCoordinatore();
   scaricaEml({
+    protocollo: { id: prot.id, codice: codiceProtocollo(prot) },
     to: a.join(', '),
     cc: [...cc, 'direzione@formedilpadova.it', ...(co ? [co] : [])],
     oggetto: `Formedil Padova - Area Sicurezza e Salute - Esito sopralluogo su segnalazione di cantiere - ${siglaProtocollo(prot)}`,

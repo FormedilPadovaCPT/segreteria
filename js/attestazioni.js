@@ -656,6 +656,7 @@ async function riscaricaEml(p, btn) {
 function emlAttestazione(p, prot, numero, allegati) {
   const rl = [p.rl_titolo || 'Sig.', p.rl_nome, p.rl_cognome].filter(Boolean).join(' ');
   scaricaEml({
+    protocollo: { id: prot.id, codice: codiceProtocollo(prot) },
     to: p.email || '',
     cc: ['direzione@formedilpadova.it', ...(coordinatore() ? [coordinatore().email] : [])],
     oggetto: `Formedil Padova - Area Sicurezza e Salute - Attestazione DM 132/2024 n. ${numero} - ${siglaProtocollo(prot)}`,

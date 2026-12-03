@@ -15,7 +15,8 @@
    ============================================================ */
 
 import { componiEml, FIRMA_SEGRETERIA } from './firma.js';
-import { toast } from './core.js';
+import { sb, toast } from './core.js';
+import { noteDellaMail, unisciNote, avvisoProtocolloIncompleto } from './protocollo-testo-mail.js';
 import { allarga, inLista, secondiIndirizzi } from './secondi-indirizzi.js';
 
 export { FIRMA_SEGRETERIA };
@@ -23,11 +24,38 @@ export { FIRMA_SEGRETERIA };
 /* Compone la bozza e la scarica. `allegati` = [{nome, byte, mime?}].
    Il corpo si scrive in righe; se un modulo ci ha già accodato
    FIRMA_SEGRETERIA non fa danno, viene riconosciuta e sostituita
-   dalla firma completa. `firma: false` per una mail senza firma. */
-export function scaricaEml({ to = '', cc = [], oggetto, corpo, html = '', allegati = [], nomeFile = 'bozza.eml', firma = true }) {
+   dalla firma completa. `firma: false` per una mail senza firma.
+   `protocollo` (03/12/2026): il protocollo a cui la mail appartiene,
+   {id, codice?, coda?}. Se c'è, il testo della mail va nelle note del
+   protocollo (regola del 02/10/2026) e, se manca il testo o l'impresa,
+   chi protocolla lo vede subito. */
+export function scaricaEml({ to = '', cc = [], oggetto, corpo, html = '', allegati = [], nomeFile = 'bozza.eml', firma = true, protocollo = null }) {
   const dest = allargaDestinatari({ to, cc });
   const eml = componiEml({ to: dest.to, cc: dest.cc, oggetto, corpo, html, allegati, firma, unsent: true });
   scaricaTesto(eml, nomeFile);
+  if (protocollo?.id) {
+    testoNelProtocollo(protocollo, { to: dest.to, cc: dest.cc, oggetto, corpo, allegati })
+      .catch((e) => toast(`Bozza scaricata, ma il testo della mail non è stato scritto nel protocollo: ${e.message}`, 'err'));
+  }
+}
+
+/* Scrive il testo della mail nelle note del protocollo (unisciNote dice
+   se sostituire, lasciare o accodare) e avvisa se il protocollo resta
+   senza testo o senza impresa. Non tocca nient'altro. */
+export async function testoNelProtocollo(protocollo, mail) {
+  const { data: r, error } = await sb.from('s_protocollo').select('id, note, impresa_id').eq('id', protocollo.id).maybeSingle();
+  if (error || !r) throw new Error(error?.message || `protocollo ${protocollo.id} non trovato`);
+  const nuova = noteDellaMail({ ...mail, coda: protocollo.coda });
+  const note = unisciNote(r.note, nuova);
+  if (note !== unisciNote('', r.note)) {
+    const cc = Array.isArray(mail.cc) ? mail.cc : [];
+    const { error: eUp } = await sb.from('s_protocollo').update({
+      note, mail_destinatari: [mail.to, cc.length ? 'cc ' + cc.join(', ') : ''].filter(Boolean).join('; '),
+    }).eq('id', r.id);
+    if (eUp) throw new Error(eUp.message);
+  }
+  const avviso = avvisoProtocolloIncompleto({ ...r, note }, protocollo.codice || '');
+  if (avviso) setTimeout(() => toast(avviso, 'err'), 3800);
 }
 
 /* Chi non legge la casella d'ufficio riceve ogni bozza anche al secondo

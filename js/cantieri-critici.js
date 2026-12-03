@@ -478,6 +478,7 @@ async function preparaComunicazione(d, prec, dopo) {
         $('#cm-cc-dir').checked ? (c.direttore_email || 'direzione@formedilpadova.it') : null,
         $('#cm-cc-coo').checked ? c.coordinatore_email : null].filter((m) => m && m.toLowerCase() !== a.toLowerCase());
       scaricaEml({
+        protocollo: { id: nuovo.id, codice: codiceProtocollo(nuovo) },
         to: a, cc,
         oggetto: `${sollecito ? 'Sollecito — ' : ''}${oggettoRiga.replace(/\.$/, '')} - Prot. ${sigla}`,
         corpo: `${corpoMail(caso(), opz(), sollecito)}\n\nDistinti saluti.`,
@@ -594,7 +595,7 @@ async function proponiConferenza(d, dopo) {
     if (error) throw new Error(error.message);
     await scrivi(sb.from('s_cantieri_critici').update({ stato: 'attesa_impresa', termine_il: o.termine || fra(GIORNI_TERMINE), gestione_note: d.gestione_note || null }).eq('id', d.id), 's_cantieri_critici: riga non aggiornata');
     const { scaricaEml } = await import('./eml.js');
-    scaricaEml({ to: a, cc: [k.c.coordinatore_email].filter(Boolean), oggetto: `${oggetto} - Prot. ${siglaProtocollo(nuovo)}`, corpo, nomeFile: `proposta-conferenza-caso-${d.id}.eml` });
+    scaricaEml({ protocollo: { id: nuovo.id, codice: codiceProtocollo(nuovo) }, to: a, cc: [k.c.coordinatore_email].filter(Boolean), oggetto: `${oggetto} - Prot. ${siglaProtocollo(nuovo)}`, corpo, nomeFile: `proposta-conferenza-caso-${d.id}.eml` });
     toast(`Proposta protocollata (${codiceProtocollo(nuovo)}) e bozza scaricata.`, 'ok');
   });
 }
