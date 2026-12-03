@@ -30,7 +30,8 @@ test('se le fatture non passano «in mandato» lo si dice', () => {
 
 test('il dettaglio della fattura dice perché non può andare in pagamento', () => {
   assert.match(fatture, /sb\.rpc\('fattura_questioni_aperte', \{ p_fatture: \[f\.id\] \}\)/);
-  assert.match(fatture, /⛔ Non può andare in pagamento:/);
+  assert.match(fatture, /⛔ Non può andare in pagamento\.<\/strong>/);
+  assert.match(fatture, /La fermano: \$\{altrePendenze\.map/, 'con i verbali e il motivo');
   assert.match(fatture, /blocco\.error \?/, 'e se la lettura fallisce lo dice invece di tacere');
 });
 
@@ -75,9 +76,27 @@ test('la mail elenca i verbali e non chiede di approvare la fattura', () => {
 
 test('nella segreteria «Approva» è della segreteria, spento se la fattura è ferma', () => {
   assert.doesNotMatch(fatture, /Approva \(coordinatore\)/);
-  assert.match(fatture, /id="df-appr"\$\{fermata \? ' disabled/);
+  assert.match(fatture, /id="df-appr"\$\{approvaSpento \? ` disabled/);
+  assert.match(fatture, /const approvaSpento = fermata \?[\s\S]{0,120}: controlloErr \?[\s\S]{0,120}: blocco\.error \?/, 'spento se ferma, se il controllo non riesce o se la lettura fallisce');
   assert.match(fatture, /&& \(fermata \|\| blocco\.error\) \? `<button class="btn btn-ghost btn-sm" id="df-avvisa">/, 'l\'avviso si rimanda solo se ha qualcosa da dire');
   assert.match(fatture, /avvisoNonServe\(f\.avviso_appr_esito\)/, '«non serve» non è un avviso fallito');
   const home = leggi('js/home.js');
   assert.match(home, /!String\(f\.avviso_appr_esito\)\.startsWith\('non serve'\)/, 'e il cruscotto non lo conta fra i non partiti');
+});
+
+/* (03/12/2026) i verbali «da decidere» (il controllo li segnala, nessuno ha deciso) fermano la fattura anche qui:
+   aprendo la fattura si esegue il controllo del gestionale, che ne scrive l'esito nel database */
+test('aprendo la fattura si controllano i verbali con i file del gestionale, prima di leggere i blocchi', () => {
+  const ctrl = leggi('js/controllo-verbali-fattura.js');
+  assert.match(ctrl, /'https:\/\/formedilpadovacpt\.github\.io\/gestionale-visite\/'/, 'gli stessi file del gestionale pubblicato');
+  assert.match(ctrl, /\['controllo-verbale\.js', 'riepilogo-verbali\.js', 'questioni-verbali\.js'\]/, 'nell\'ordine giusto');
+  assert.match(ctrl, /controllaFattura\(fatturaId, 'segreteria'\)/);
+  assert.doesNotMatch(ctrl, /function analizza\(/, 'nessuna copia dei controlli in questa app');
+  const corpo = fatture.slice(fatture.indexOf('export async function dettaglioFattura'));
+  const controllo = corpo.indexOf('await controllaVerbaliFattura(f.id)');
+  const blocchi = corpo.indexOf("sb.rpc('fattura_questioni_aperte', { p_fatture: [f.id] })");
+  assert.ok(controllo > 0 && controllo < blocchi, 'prima il controllo (che registra l\'esito), poi la lettura di che cosa ferma la fattura');
+  assert.match(corpo, /catch \(e\) \{ controlloErr = /, 'se il controllo fallisce si dice');
+  assert.match(corpo, /Non sono riuscito a controllare i verbali della fattura/);
+  assert.match(corpo, /\/\^da decidere:\/\.test/, 'i verbali da decidere si mostrano a parte');
 });

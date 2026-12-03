@@ -18,6 +18,8 @@ import { MESI, TIPI_PRESTAZIONE, euro, lordoDi } from './fatture-tecnici-doc.js'
 import { inviaAvvisoPagamento, dettaglioMandato } from './amministrazione.js';
 /* la ricerca in anagrafica sta in un posto solo: serve per i docenti esterni */
 import { collegaRicercaPersone } from './ricerca-anagrafica.js';
+/* il controllo dei verbali della fattura, con i file del gestionale (03/12/2026) */
+import { controllaVerbaliFattura } from './controllo-verbali-fattura.js';
 import { CARTELLA_FATTURE, TIPO_DOC_FATTURA, STATI_FATT, tecnici, filtroTec, annoPrest, impostaFiltroTec,
   nomeTec, pill, fiscDi, dettaglioIncarico, tabellaPrestazioni, avvisaCoordinatore } from './fatture-tecnici.js';
 
@@ -207,6 +209,15 @@ const avvisoNonServe = (esito) => String(esito || '').startsWith('non serve');
 export async function dettaglioFattura(id) {
   const { data: f } = await sb.from('s_fatture_tecnici').select('*').eq('id', id).single();
   if (!f) return toast('Fattura non trovata.', 'err');
+  /* (03/12/2026) prima si controllano i verbali della fattura con gli stessi controlli del gestionale, che
+     ne scrivono l'esito nel database: così fattura_questioni_aperte, qui sotto, conta anche il verbale che
+     il controllo segnala e su cui nessuno ha deciso. Solo dove «Approva» c'è. Se non riesce, si dice e
+     «Approva» resta spento (il database la rifiuterebbe comunque, senza controllo registrato). */
+  let controlloErr = null;
+  if (['ricevuta', 'verificata', 'standby'].includes(f.stato)) {
+    toast('Controllo i verbali della fattura…');
+    try { await controllaVerbaliFattura(f.id); } catch (e) { controlloErr = e?.message || String(e); }
+  }
   const [{ data: pp }, { data: inc }, { data: prot }, blocco] = await Promise.all([
     sb.from('s_prestazioni').select('*').eq('fattura_id', f.id).order('data'),
     f.incarico_mensile_id ? sb.from('s_incarichi_mensili').select('*').eq('id', f.incarico_mensile_id).maybeSingle() : { data: null },
@@ -231,6 +242,12 @@ export async function dettaglioFattura(id) {
   /* (02/12/2026) ferma = un verbale la blocca nel database: «Approva» spento (il server la rifiuterebbe)
      e l'avviso al Coordinatore ha senso solo qui */
   const fermata = !blocco.error && (blocco.data || []).length > 0;
+  /* «Approva» si accende solo se il controllo è riuscito e il database non trova niente che la fermi */
+  const approvaSpento = fermata ? 'Prima il Coordinatore chiude i verbali che la fermano'
+    : controlloErr ? 'Il controllo dei verbali non è riuscito: riapri la fattura per riprovare'
+      : blocco.error ? 'Non sono riuscito a leggere che cosa ferma la fattura: riapri la fattura per riprovare' : '';
+  const daDecidere = (blocco.data || []).filter((b) => /^da decidere:/.test(b.motivo || ''));
+  const altrePendenze = (blocco.data || []).filter((b) => !daDecidere.includes(b));
   apriDrawer(`Fattura n° ${f.id} — ${esc(f.numero || '')} — ${esc(f.tecnico_nome || '')}`, 'IN', `
     <div class="dt-quadro-riga"><span class="dt-dot ${(STATI_FATT[f.stato] || [''])[0]}"></span><span class="dt-quadro-req">Stato</span>
       <span class="dt-quadro-stato">${pill(STATI_FATT, f.stato)}${f.verificata_il ? ` · verificata ${dataIt(f.verificata_il)}` : ''}${f.approvata_il ? ` · approvata ${dataIt(f.approvata_il)} (${esc(f.approvata_da || '')})` : ''}${f.mandato_data ? ` · mandato ${dataIt(f.mandato_data)}` : ''}</span></div>
@@ -248,8 +265,12 @@ export async function dettaglioFattura(id) {
     ${f.esterno || (!f.tecnico_id && f.corso_incarico_id) ? `<div class="dt-doc-riga"><strong>Soggetto esterno</strong> (non è un tecnico dell'ente): niente riepilogo attività da fatturare, ma la fattura entra nel mandato come le altre.${f.soggetto_email ? ` Avviso di pagamento a ${esc(f.soggetto_email)}.` : ' <span class="hint">Senza indirizzo e-mail l&rsquo;avviso di pagamento non parte.</span>'}</div>` : ''}
     ${f.corso_incarico_id ? `<div class="dt-doc-riga"><strong>Paga l'incarico di docenza</strong> n° ${f.corso_incarico_id}${incDoc ? ` — ${esc(incDoc.nominativo)}, corso n° ${incDoc.corso_id}${incDoc.corrispettivo != null ? `, corrispettivo ${euro(incDoc.corrispettivo)}` : ''}` : ''}</div>` : ''}
     ${f.note ? `<div class="dt-doc-riga"><strong>Note:</strong> ${esc(f.note)}</div>` : ''}
-    ${blocco.error ? `<div class="dt-doc-riga" style="color:#a01f00">Non sono riuscito a leggere i verbali con questioni aperte (${esc(blocco.error.message)}): se ce ne sono, approvazione e mandato vengono rifiutati.</div>`
-      : (blocco.data || []).length ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>⛔ Non può andare in pagamento:</strong> ${(blocco.data || []).map((b) => `<strong>${esc(b.nr_verbale || '')}</strong> (${esc(b.motivo)})`).join(', ')}. La chiude il Coordinatore nella Zona Coordinatore del gestionale («Verbali da sistemare» o «Visite fuori procedura»).</div>` : ''}
+    ${controlloErr ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>Non sono riuscito a controllare i verbali della fattura</strong> (${esc(controlloErr)}): «Approva» resta spento finché il controllo non riesce. Riapri la fattura per riprovare.</div>` : ''}
+    ${blocco.error ? `<div class="dt-doc-riga" style="color:#a01f00">Non sono riuscito a leggere i verbali che fermano la fattura (${esc(blocco.error.message)}): se ce ne sono, approvazione e mandato vengono rifiutati.</div>`
+      : (blocco.data || []).length ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>⛔ Non può andare in pagamento.</strong>
+        ${altrePendenze.length ? `<div style="margin-top:3px">La fermano: ${altrePendenze.map((b) => `<strong>${esc(b.nr_verbale || '')}</strong> (${esc(b.motivo)})`).join(', ')}.</div>` : ''}
+        ${daDecidere.length ? `<div style="margin-top:3px">Verbali da decidere (il controllo li segnala e nessuno li ha ancora fatti passare o segnalati al tecnico): ${daDecidere.map((b) => `<strong>${esc(b.nr_verbale || '')}</strong> (${esc(String(b.motivo).replace(/^da decidere: il controllo lo segnala \((.*)\); fallo passare o segnalalo al tecnico$/, '$1'))})`).join(', ')}.</div>` : ''}
+        <div style="margin-top:3px">Li chiude il Coordinatore nella Zona Coordinatore del gestionale («Verbali da sistemare» o «Visite fuori procedura»).</div></div>` : ''}
     <div class="dt-doc-riga"><strong>Controllo:</strong> ${prest.length} prestazioni collegate, netto ${euro(netto)} → atteso ${euro(atteso)}
       ${fisc ? `<span class="hint">(cassa ${fisc.cassa_pct}%${fisc.iva_pct ? ` + IVA ${fisc.iva_pct}%` : ', senza IVA'})</span>` : '<span class="hint">(regime non impostato: 4% + 22%)</span>'}
       ${prest.length ? (Math.abs(scarto) < 0.02 ? '<span class="dt-cella dt-ok" style="padding:0 6px">torna</span>' : `<span class="dt-cella dt-senzadata" style="padding:0 6px">scarto ${euro(scarto)}</span>`) : ''}</div>
@@ -259,7 +280,7 @@ export async function dettaglioFattura(id) {
       ${!f.protocollo_in_id && f.stato !== 'annullata' ? '<button class="btn btn-primary btn-sm" id="df-prot">📥 Protocolla IN (maschera precompilata)</button>' : ''}
       <button class="btn btn-ghost btn-sm" id="df-aggancia">🔗 Aggancia prestazioni aperte</button>
       ${['ricevuta', 'attesa'].includes(f.stato) ? '<button class="btn btn-ghost btn-sm" id="df-verif">✔ Verificata (segreteria)</button>' : ''}
-      ${['ricevuta', 'verificata', 'standby'].includes(f.stato) ? `<button class="btn btn-primary btn-sm" id="df-appr"${fermata ? ' disabled title="Prima il Coordinatore chiude i verbali che la fermano"' : ''}>✅ Approva</button>` : ''}
+      ${['ricevuta', 'verificata', 'standby'].includes(f.stato) ? `<button class="btn btn-primary btn-sm" id="df-appr"${approvaSpento ? ` disabled title="${esc(approvaSpento)}"` : ''}>✅ Approva</button>` : ''}
       ${['ricevuta', 'verificata', 'approvata'].includes(f.stato) ? '<button class="btn btn-ghost btn-sm" id="df-standby">⏸ Stand-by</button>' : ''}
       ${['ricevuta', 'verificata', 'standby'].includes(f.stato) && (fermata || blocco.error) ? `<button class="btn btn-ghost btn-sm" id="df-avvisa">✉️ ${f.avviso_appr_il ? 'Avvisa di nuovo il coordinatore' : 'Avvisa il coordinatore'}</button>` : ''}
       ${f.stato === 'mandato' ? '<button class="btn btn-ghost btn-sm" id="df-pagata">💰 Segna pagata</button>' : ''}
