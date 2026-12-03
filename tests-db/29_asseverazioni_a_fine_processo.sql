@@ -15,8 +15,8 @@ begin
   -- pratiche aperte e non ancora in commissione: nessuna deve risultare da pagare
   select array_agg(a.numero_protocollo) into aperte
     from public.a_pratica a
-   where a.data_delibera is null and a.data_parere is null
-     and a.stato::text not in ('parere_emesso', 'delibera_cptc', 'asseverata', 'diniego', 'archiviata', 'annullata');
+   where a.data_delibera is null   -- 03/12/2026: anche col parere 5.D.6 la pratica non è ancora in commissione
+     and a.stato::text not in ('delibera_cptc', 'asseverata', 'diniego', 'archiviata', 'annullata');
 
   -- una di queste con un verificatore nel gruppo di verifica: la più recente
   select a.id, a.numero_protocollo, g.tecnico_id,
