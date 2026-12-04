@@ -25,6 +25,7 @@ import { risolviCartella, leggiByte, idDaLink } from './drive.js';
 import { scaricaEml, FIRMA_SEGRETERIA } from './eml.js';
 import { RUBRICA_INTERNA } from './lookups.js';
 import { caricaPassi, passoHtml } from './passo-tecnico.js';
+import { ordinaPerPrecedenza, filtroDiLavoro, notaPrecedenzaHtml } from './precedenza-ceiv.js';
 import { collegaRicercaImprese, collegaRicercaPersone, nomePersona } from './ricerca-anagrafica.js';
 import { sezioneHtml as cantiereIncaricoHtml, collega as collegaCantiereIncarico } from './cantiere-incarico.js';
 import { leggiVisitePreviste, visitePrevisteDi, visitePrevisteIncarico, VISITE_SERIE_BASE, VISITE_SERIE_MAX, tipoRichiestaCambio } from './serie-visite.js';
@@ -168,11 +169,12 @@ export async function render() {
   const daAutorizzare = aperte.filter((p) => ['da_richiedere', 'richiesta'].includes(p.aut_stato));
   const daEseguire = aperte.filter((p) => p.aut_stato === 'approvata' && !['eseguita'].includes(p.stato));
 
-  const visibili = pratiche.filter((p) =>
+  /* nelle liste di lavoro decide la precedenza C.E.I.V., non l'arrivo (punto B12, 04/12/2026) */
+  const visibili = (filtroDiLavoro(filtro) ? ordinaPerPrecedenza : (x) => x)(pratiche.filter((p) =>
     filtro === 'tutte' ? true :
     filtro === 'aperte' ? !['chiusa', 'scartata'].includes(p.stato) :
     filtro === 'autorizzare' ? (!['chiusa', 'scartata'].includes(p.stato) && ['da_richiedere', 'richiesta'].includes(p.aut_stato)) :
-    ['chiusa', 'scartata'].includes(p.stato));
+    ['chiusa', 'scartata'].includes(p.stato)));
 
   const righe = visibili.map((p) => {
     const [cCeiv, lCeiv] = ESITI[p.esito_ceiv] || ['', p.esito_ceiv || '—'];
@@ -210,6 +212,7 @@ export async function render() {
         <button class="btn btn-primary btn-sm" id="vs-nuova">+ Nuova richiesta</button>
       </div>
     </div>
+    ${notaPrecedenzaHtml(filtro)}
     <div class="table-wrap">
       <table class="tbl">
         <thead><tr><th>N°</th><th>Data</th><th>Impresa</th><th>Cantiere</th><th>CEIV</th><th>Autorizzazione</th><th>Tecnico</th><th>Protocollo</th><th>Stato</th></tr></thead>

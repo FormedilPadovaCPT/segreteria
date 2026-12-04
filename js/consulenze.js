@@ -31,6 +31,7 @@ import { preparaBozzaProtocollata, scaricaByteEml } from './bozza-protocollata.j
 import { chiHaRisposto, copiaRisposta } from './consulenze-destinatari.js';
 import { RUBRICA_INTERNA } from './lookups.js';
 import { caricaPassi, passoHtml } from './passo-tecnico.js';
+import { ordinaPerPrecedenza, filtroDiLavoro, notaPrecedenzaHtml } from './precedenza-ceiv.js';
 
 let pratiche = [];
 let passi = null;              // il passo del tecnico sugli incarichi delle pratiche aperte (30/09/2026)
@@ -153,12 +154,13 @@ export async function render() {
   const dalCoord = aperte.filter((p) => p.stato === 'girata');
   const daAutorizzare = aperte.filter((p) => ['da_richiedere', 'richiesta'].includes(p.aut_stato));
 
-  const visibili = pratiche.filter((p) =>
+  /* nelle liste di lavoro decide la precedenza C.E.I.V., non l'arrivo (punto B12, 04/12/2026) */
+  const visibili = (filtroDiLavoro(filtro) ? ordinaPerPrecedenza : (x) => x)(pratiche.filter((p) =>
     filtro === 'tutte' ? true :
     filtro === 'aperte' ? !['chiusa', 'scartata'].includes(p.stato) :
     filtro === 'coordinatore' ? p.stato === 'girata' :
     filtro === 'autorizzare' ? (!['chiusa', 'scartata'].includes(p.stato) && ['da_richiedere', 'richiesta'].includes(p.aut_stato)) :
-    ['chiusa', 'scartata'].includes(p.stato));
+    ['chiusa', 'scartata'].includes(p.stato)));
 
   const righe = visibili.map((p) => {
     const [cCeiv, lCeiv] = ESITI[p.esito_ceiv] || ['', p.esito_ceiv || '—'];
@@ -197,6 +199,7 @@ export async function render() {
         <button class="btn btn-primary btn-sm" id="cn-nuova">+ Registra consulenza</button>
       </div>
     </div>
+    ${notaPrecedenzaHtml(filtro)}
     <div class="table-wrap">
       <table class="tbl">
         <thead><tr><th>N°</th><th>Data</th><th>Impresa</th><th>CEIV</th><th>Corsia</th><th>Protocollo</th><th>Stato</th></tr></thead>
