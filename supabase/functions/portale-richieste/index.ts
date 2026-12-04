@@ -109,7 +109,10 @@ const MAX_CARATTERI_ALTRI = 256 * 1024
 const MAX_ORA = 60                        // richieste nuove in un'ora, per tutti
 const MAX_ORA_IP = 15                     // ...e dallo stesso indirizzo IP
 const MAX_CONFERME_GIORNO = 3             // mail di conferma allo stesso indirizzo in 24 ore
-const MAX_ORA_CASSETTA = 120              // richieste nuove in un'ora dalla cassetta (difesa in profondita')
+const MAX_ORA_CASSETTA = 300              // richieste nuove in un'ora dalla cassetta (difesa in profondita')
+/* (04/12/2026, punto B20) mai sotto il tetto della cassetta (cassetta_impostazioni.quota_ora, 300 dal
+   13/11): sotto, le firme di presenza resterebbero in attesa e verrebbero giudicate sull'ora in cui si
+   lavorano. Lo controlla test/portale-tetto-cassetta.test.mjs. */
 const MAX_FOTO = 3
 const MAX_FOTO_BYTE = 6 * 1024 * 1024
 const MAX_ALLEGATO_BYTE = 12 * 1024 * 1024
