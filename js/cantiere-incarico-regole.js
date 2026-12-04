@@ -67,6 +67,17 @@ export function sceltaDaSalvare({ cercato, lotti = [], scelta }) {
    vede prima di creare la scheda, e quello che manca lo completa il tecnico nel verbale. */
 const intero = (v, lo, hi) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
 const giorno = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+/* (04/12/2026) Il codice CNCE come sta nell'anagrafica dei cantieri: sempre col prefisso «CNCE»
+   (CNCEC + 10 cifre, o CNCE + 11 cifre). Il portale suggeriva «C9013755684», senza prefisso: chi l'ha
+   scritto così non ritrovava il suo cantiere, perché il confronto è esatto. Il prefisso si aggiunge solo
+   quando il resto ha la forma di un codice; un testo diverso resta com'è scritto. */
+export function cnceNormale(v) {
+  const s = String(v ?? '').replace(/\s+/g, '').toUpperCase();
+  if (!s) return null;
+  if (s.startsWith('CNCE')) return s;
+  return /^C?\d{10,11}$/.test(s) ? 'CNCE' + s : s;
+}
+
 export function schedaDaModulo(m) {
   m = m || {};
   const tipOpe = intero(m.tip_ope, 1, 16);
@@ -80,7 +91,7 @@ export function schedaDaModulo(m) {
     data_inizio_lavori: giorno(m.data_inizio),
     data_ult: giorno(m.data_fine),
     cantiere_importo: intero(m.importo, 1, 10),
-    cantiere_cnce: String(m.cnce || '').replace(/\s+/g, '').toUpperCase() || null,
+    cantiere_cnce: cnceNormale(m.cnce),
     ...(pos ? { lat, lng, geocode_status: 'manuale', geocoded_at: new Date().toISOString() } : {}),
   };
   for (const k of Object.keys(f)) if (f[k] === null) delete f[k];

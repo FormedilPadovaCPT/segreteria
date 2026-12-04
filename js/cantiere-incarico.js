@@ -14,7 +14,7 @@
    ============================================================ */
 
 import { sb, state, $, esc, toast, attendi } from './core.js';
-import { comuneAnagrafica, testoRicerca, separaCivico, etichettaCantiere, sceltaDaSalvare, schedaDaModulo, committenteDaModulo, metri } from './cantiere-incarico-regole.js';
+import { comuneAnagrafica, testoRicerca, separaCivico, etichettaCantiere, sceltaDaSalvare, schedaDaModulo, committenteDaModulo, metri, cnceNormale } from './cantiere-incarico-regole.js';
 import * as Previste from './imprese-previste.js';
 
 const COLONNE = 'cantiere_id, cantiere_etichetta, cantiere_indirizzo, cantiere_civico, comune_nome, lotto, lotto_di, cantiere_cnce, cantiere_chiuso, lat, lng';
@@ -100,7 +100,7 @@ export async function collega(p, { tabella = 's_visite_richieste', dopo } = {}) 
        perché sono il doppione più probabile anche quando l'indirizzo è scritto in un altro modo */
     const prima = [];
     if (modulo.cnce) {
-      const { data: dc, error: eC } = await sb.from('cantieri').select(COLONNE).ilike('cantiere_cnce', modulo.cnce).or('elimina.is.null,elimina.eq.0').limit(20);
+      const { data: dc, error: eC } = await sb.from('cantieri').select(COLONNE).ilike('cantiere_cnce', cnceNormale(modulo.cnce)).or('elimina.is.null,elimina.eq.0').limit(20);
       if (eC) toast('Non sono riuscito a cercare il CNCE del modulo: ' + eC.message, 'err');
       (dc || []).forEach((c) => prima.push({ ...c, _perche: 'stesso CNCE del modulo' }));
     }
