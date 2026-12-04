@@ -78,14 +78,14 @@ function estrai(src, nomi) {
 }
 
 test('il pacchetto: CSV della traccia, nome degli attestati a convenzione, LEGGIMI che dice come verificare', () => {
-  const { slug, tracciaCsv, nomeAttestato, leggimi } = estrai(fasc, ['slug', 'tracciaCsv', 'nomeAttestato', 'leggimi']);
+  const { slug, tracciaCsv, leggimi } = estrai(fasc, ['slug', 'tracciaCsv', 'leggimi']);
   const csv = tracciaCsv([{ id: 1, giornata: '2026-10-20', nominativo: 'ROSSI; MARIO', tipo: 'entrata', turno: 1, stato: 'confermata', note: 'disse "ciao"' }]);
   const r = csv.split('\r\n');
   assert.match(r[0], /^id;progressivo;giornata;nominativo;tipo;turno;ora_server;ora_dispositivo;fuori_orario;anno_corrisponde;stato/);
   assert.match(r[1], /^1;;2026-10-20;"ROSSI; MARIO";entrata;1;/, 'il separatore dentro un campo si protegge');
   assert.match(r[1], /"disse ""ciao"""/, 'le virgolette si raddoppiano');
-  assert.equal(nomeAttestato({ attestato_data: '2026-10-22', nominativo: 'Bianchi Luca', cf: 'bnclcu85c15g224k', attestato_numero: '3/2026' }),
-    '2026-10-22_Attestato_Bianchi-Luca_BNCLCU85C15G224K_n3-2026.pdf', 'la convenzione del vault per gli attestati della serie nuova');
+  /* il nome degli attestati nel pacchetto lo dà nomeFileAttestato (attestati-verifica.test.mjs, punto B11) */
+  assert.match(fasc, /nomeFileAttestato\(c, i, pers\[i\.persona_id\]\)/, 'il pacchetto usa lo stesso nome del deposito su Drive');
   const t = leggimi({ id: 203, titolo: 'Corso di prova', data_inizio: '2026-10-20', data_fine: '2026-10-20', sede: 'Padova' }, { quando: '14/10/2026', chi: 'cptpd@did.formedilpadova.it', mancanti: ['attestato 4/2026 di VERDI ANNA: non è su Drive'] });
   assert.match(t, /sha256sum -c MANIFESTO-sha256\.txt/);
   assert.match(t, /Get-FileHash -Algorithm SHA256/);

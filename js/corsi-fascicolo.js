@@ -31,7 +31,7 @@ import { sb, $, esc, dataIt, oggiIso, toast, attendi } from './core.js';
 import { risolviCartella, creaCartella, caricaByte, leggiByte, cestina } from './drive.js';
 import { pdfDocumento } from './corsi-tipologie.js';
 import { creaZip, sha256 } from './zip.js';
-import { suffissoNumeroFile } from './attestati-verifica.js';
+import { nomeFileAttestato } from './attestati-verifica.js';
 
 const BUCKET = 'firme-presidente';
 const BASE = '2_AREE/Formazione/edizioni_corsi';
@@ -157,10 +157,6 @@ export function tracciaCsv(righe) {
   return [col.join(';'), ...(righe || []).map((r) => col.map((k) => q(r[k])).join(';'))].join('\r\n') + '\r\n';
 }
 
-export function nomeAttestato(i) {
-  const data = String(i.attestato_data || '').slice(0, 10) || 'data-non-indicata';
-  return `${data}_Attestato_${slug(i.nominativo, 50)}_${String(i.cf || 'CF-non-indicato').toUpperCase()}${suffissoNumeroFile(i.attestato_numero)}.pdf`;
-}
 
 export function leggimi(c, info) {
   const periodo = c.data_fine && c.data_fine !== c.data_inizio ? `${dataIt(c.data_inizio)} - ${dataIt(c.data_fine)}` : dataIt(c.data_inizio);
@@ -222,11 +218,20 @@ export async function costruisciPacchetto(c, f, ctx, avanza, generati = null) {
     }
   }
   for (const g of gen) metti(`documenti/${g.nome}`, g.byte);
-  /* 3. gli attestati emessi, letti da Drive */
-  for (const i of (ctx.iscritti || []).filter((x) => x.attestato_numero && !x.attestato_revocato_il)) {
+  /* 3. gli attestati emessi, letti da Drive. Il nome è lo stesso del deposito su Drive
+        (nomeFileAttestato: data del corso, Cognome-Nome dall'anagrafica; punto B11, 04/12/2026) */
+  const emessi = (ctx.iscritti || []).filter((x) => x.attestato_numero && !x.attestato_revocato_il);
+  const idsPers = [...new Set(emessi.map((i) => i.persona_id).filter(Boolean))];
+  const pers = {};
+  if (idsPers.length) {
+    const { data: ps, error: eP } = await sb.from('persone').select('persona_id, cognome, nome').in('persona_id', idsPers);
+    if (eP) throw new Error('Non sono riuscito a leggere l\'anagrafica degli iscritti, che serve per i nomi degli attestati: riprova.');
+    for (const p of ps || []) pers[p.persona_id] = p;
+  }
+  for (const i of emessi) {
     if (!i.attestato_drive_id) { mancanti.push(`attestato ${i.attestato_numero} di ${i.nominativo}: non è su Drive`); continue; }
     if (avanza) avanza(`attestato ${i.attestato_numero}`);
-    try { metti(`attestati/${nomeAttestato(i)}`, await leggiByte(i.attestato_drive_id)); }
+    try { metti(`attestati/${nomeFileAttestato(c, i, pers[i.persona_id])}`, await leggiByte(i.attestato_drive_id)); }
     catch (e) { mancanti.push(`attestato ${i.attestato_numero} di ${i.nominativo}: ${e.message}`); }
   }
   /* 4. i dati */

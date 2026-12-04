@@ -53,3 +53,38 @@ export function suffissoNumeroFile(numero) {
   const n = String(numero ?? '').trim();
   return n.includes('/') ? `_n${n.replace('/', '-')}` : `_Prot_${n}`;
 }
+
+/* IL NOME DEL FILE DELL'ATTESTATO, uno solo per tutta l'app (04/12/2026,
+   punto B11 del controllo di coerenza, data decisa dall'utente). Prima il
+   deposito su Drive e il pacchetto del fascicolo lo scrivevano ognuno a modo
+   suo: date diverse, spazi e titoli nel nominativo («Barellas Ing. Eros»).
+     aaaa-mm-gg_Attestato_Cognome-Nome_CODICEFISCALE_n1-2026.pdf
+   - la data è quella del CORSO (la fine, per i corsi su più giorni), non del
+     rilascio: è la regola con cui le rianalisi R060-R061 hanno nominato gli
+     attestati del vault, e le cartelle vanno per anno del corso;
+   - Cognome-Nome dall'anagrafica della persona; senza anagrafica, il
+     nominativo senza i titoli;
+   - il codice fiscale solo se c'è: non si inventa. */
+/* i titoli che l'anagrafica usa davvero (persone.titolo, 04/12/2026); una parola
+   si toglie solo se è un titolo E porta il punto, tranne «Sig» e «Geom» che
+   compaiono anche senza: così un cognome come «For» o «Ing» resta */
+const TITOLI_NOMINATIVO = new Set(['sig', 'sigra', 'sigg', 'sigdr', 'geom', 'ing', 'arch', 'dott', 'dottssa', 'dr', 'avv', 'rag',
+  'ragra', 'pi', 'prof', 'profssa', 'agr', 'for', 'cav', 'tdp', 'per', 'ind', 'spettle']);
+const SENZA_PUNTO = new Set(['sig', 'geom']);
+const pezzoFile = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const eTitolo = (w) => {
+  const k = w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
+  return TITOLI_NOMINATIVO.has(k) && (w.includes('.') || SENZA_PUNTO.has(k));
+};
+export function cognomeNomeFile(persona, nominativo) {
+  const cog = pezzoFile(persona?.cognome), nom = pezzoFile(persona?.nome);
+  if (cog && nom) return `${cog}-${nom}`;
+  const parole = String(nominativo || '').split(/\s+/).filter((w) => w && !eTitolo(w));
+  return pezzoFile(parole.join(' ')).slice(0, 60).replace(/-+$/, '') || 'nominativo-non-indicato';
+}
+export function nomeFileAttestato(corso, iscritto, persona) {
+  const data = String(corso?.data_fine || corso?.data_inizio || '').slice(0, 10) || 'data-corso-non-indicata';
+  const cf = String(iscritto?.cf || '').trim().toUpperCase();
+  return `${data}_Attestato_${cognomeNomeFile(persona, iscritto?.nominativo)}${cf ? `_${cf}` : ''}${suffissoNumeroFile(iscritto?.attestato_numero)}.pdf`;
+}

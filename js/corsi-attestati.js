@@ -18,7 +18,7 @@
 import { sb, $, esc, oggiIso, toast, attendi, apriDrawer, chiudiDrawer } from './core.js';
 import { risolviCartella, leggiByte } from './drive.js';
 import { scaricaEml, FIRMA_SEGRETERIA } from './eml.js';
-import { generaCodice, serieVerificabile, urlVerifica, URL_VERIFICA_PREDEFINITA, suffissoNumeroFile } from './attestati-verifica.js';
+import { generaCodice, serieVerificabile, urlVerifica, URL_VERIFICA_PREDEFINITA, nomeFileAttestato } from './attestati-verifica.js';
 import { riassuntoMancanti, raggruppaRichieste, testoRichiestaDati, testoInvioAttestati, destinatariPossibili } from './corsi-anagrafica.js';
 import { conf, TIPI_ATT, render, apriCorso } from './corsi.js';
 
@@ -192,10 +192,10 @@ async function generaAttestati(c, giornate, interventi, iscritti, btn, esitoDati
     const anag = {};
     if (ids.length) {
       const { data, error: errAn } = await sb.from('persone')
-        .select('persona_id, comune_nascita, data_nascita').in('persona_id', ids);
+        .select('persona_id, cognome, nome, comune_nascita, data_nascita').in('persona_id', ids);
       /* senza anagrafiche gli attestati uscirebbero senza luogo e data di nascita */
       if (errAn) throw new Error('Non sono riuscito a leggere luogo e data di nascita degli iscritti: nessun attestato generato. Riprova.');
-      for (const p of data || []) anag[p.persona_id] = { nato_luogo: p.comune_nascita, nato_il: p.data_nascita };
+      for (const p of data || []) anag[p.persona_id] = { nato_luogo: p.comune_nascita, nato_il: p.data_nascita, cognome: p.cognome, nome: p.nome };
     }
 
     const cart = await risolviCartella(`2_AREE/Formazione/attestati_emessi/${anno}`);
@@ -210,7 +210,8 @@ async function generaAttestati(c, giornate, interventi, iscritti, btn, esitoDati
         logoRegioneByte, loghiExtra: [], dataRilascio: oggi,
         verifica: { codice, url: urlVerifica(numero, codice, conf.attestati_verifica_url || URL_VERIFICA_PREDEFINITA) },
       });
-      const nome = `${(c.data_fine || c.data_inizio || oggi)}_Attestato_${i.nominativo}${i.cf ? `_${i.cf}` : ''}${suffissoNumeroFile(numero)}.pdf`;
+      /* il nome lo dà nomeFileAttestato, lo stesso del fascicolo (punto B11, 04/12/2026) */
+      const nome = nomeFileAttestato(c, { ...i, attestato_numero: numero }, anag[i.persona_id]);
       const agg = { attestato_numero: numero, attestato_data: oggi, verifica_codice: codice, updated_at: new Date().toISOString() };
       if (cart.id) {
         const { data: su, error: errUp } = await sb.functions.invoke('allegati-protocollo', {
@@ -256,9 +257,10 @@ async function pdfByteAttestatoEsistente(c, i, giornate, interventi) {
   }
   let anagrafica = null;
   if (i.persona_id) {
-    const { data: p } = await sb.from('persone')
-      .select('comune_nascita, data_nascita').eq('persona_id', i.persona_id).maybeSingle();
-    if (p) anagrafica = { nato_luogo: p.comune_nascita, nato_il: p.data_nascita };
+    const { data: p, error: errP } = await sb.from('persone')
+      .select('cognome, nome, comune_nascita, data_nascita').eq('persona_id', i.persona_id).maybeSingle();
+    if (errP) throw new Error('Non sono riuscito a leggere l\'anagrafica di ' + i.nominativo + ': riprova.');
+    if (p) anagrafica = { nato_luogo: p.comune_nascita, nato_il: p.data_nascita, cognome: p.cognome, nome: p.nome };
   }
   let verifica = null;
   if (serieVerificabile(i.attestato_numero)) {
@@ -278,7 +280,7 @@ async function pdfByteAttestatoEsistente(c, i, giornate, interventi) {
     dataRilascio: i.attestato_data || c.data_fine || c.data_inizio,
     verifica,
   });
-  const nome = `${(c.data_fine || c.data_inizio || oggiIso())}_Attestato_${i.nominativo}${i.cf ? `_${i.cf}` : ''}${suffissoNumeroFile(i.attestato_numero)}.pdf`;
+  const nome = nomeFileAttestato(c, i, anagrafica);
   if (verifica) await aggiornaVerificaPubblica(true);
   return { byte, nome };
 }
