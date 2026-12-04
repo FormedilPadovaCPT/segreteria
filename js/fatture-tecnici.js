@@ -754,11 +754,12 @@ function tabellaPrestazioni(prest, fatt) {
     </tr>`).join('')}</tbody></table></div>`;
 }
 
-/* ── l'avviso al coordinatore: «c'è una fattura da approvare» ──
+/* ── l'avviso al coordinatore: «ci sono verbali che fermano la fattura» ──
    (21/09/2026, chiesto dall'utente: «rischia che solo con l'app non la
-   veda»). La mail parte DA SOLA dalla edge function avviso-approvazione
-   ed è interna: va al coordinatore, che approva dalla Zona Coordinatore
-   del gestionale visite — nell'app segreteria non entra.
+   veda»; dal 02/12/2026 la fattura la approva la segreteria). La mail parte
+   DA SOLA dalla edge function avviso-approvazione, è interna e va al
+   coordinatore solo se un verbale ferma la fattura: lui chiude quei verbali
+   dalla Zona Coordinatore del gestionale visite, nell'app segreteria non entra.
    Non lancia: restituisce com'è andata, perché la verifica della
    fattura vale comunque anche se la mail non parte. */
 async function avvisaCoordinatore(ids, { rimanda = false } = {}) {
