@@ -502,7 +502,9 @@ async function sospesiDelTecnico(t) {
   const cognome = (t.tecnico_cognome || '').trim().toLowerCase();
   if (!cognome) return [];
   const oggi = oggiIso();
-  const fuori = ['asseverata', 'diniego', 'archiviata'];
+  /* (04/12/2026, B23) una pratica deliberata («Delibera», delibera_cptc) non è più lavoro del tecnico:
+     la Commissione ha deciso, resta solo la trasmissione a FORMEDIL Italia, che fa la segreteria */
+  const fuori = ['delibera_cptc', 'asseverata', 'diniego', 'archiviata'];
   const [corsi, prat] = await Promise.all([
     sb.from('s_corsi').select('id, titolo, tipo, stato, data_inizio, data_fine').or(`stato.neq.chiuso,data_fine.gte.${oggi}`),
     sb.from('a_pratica').select('id, numero_protocollo, tipo, stato, impresa_id, data_incarico, tecnico_principale, tecnico_verificatore2, prossimo_asseveratore')
