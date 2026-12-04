@@ -707,7 +707,7 @@ const OPZIONI = {
   contratto_ccnl: CCNL_OPZIONI,
   contratto_ccnl_altro: CCNL_OPZIONI,
   cassa_edile: ['C.E.I.V.', 'EDILCASSA VENETO', 'CASSA EDILE BELLUNO', 'CASSA EDILE VENEZIA', 'CASSA EDILE VICENZA', 'ALTRO'],
-  stato_cassa: ['Attiva', 'Sospesa', 'Cessata', 'Non iscritta'],
+  stato_cassa: ['Attiva', 'Sospesa', 'Cessata', 'Non iscritta', 'Non in lista'],
   rspp: [
     ['il responsabile del servizio di prevenzione e protezione è il datore di lavoro', 'Il datore di lavoro'],
     ['il responsabile del servizio di prevenzione e protezione è un dipendente dell\'impresa', 'Un dipendente dell\'impresa'],

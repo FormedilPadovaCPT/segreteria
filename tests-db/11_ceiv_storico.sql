@@ -52,11 +52,14 @@ begin
   if (select stato_cassa from imprese where impresa_id = a) <> 'Sospesa' then
     raise exception 'A: anagrafica non aggiornata'; end if;
 
-  -- B: «Non più in lista» nello storico, ma l'anagrafica NON si tocca
+  -- B: «Non più in lista» nello storico e, dal 04/12/2026 (punto B9, deciso dall'utente: supera la
+  -- regola del 30/08 «l'assenza non è una prova»), «Non in lista» anche in anagrafica
   if not exists (select 1 from imprese_cassa_storico where impresa_id = b and attuale and stato = 'Non più in lista') then
     raise exception 'B: la scomparsa dalla lista non è stata annotata'; end if;
-  if (select stato_cassa from imprese where impresa_id = b) is distinct from v_stato_b then
-    raise exception 'B: l''anagrafica è stata toccata — l''assenza dalla lista non è una prova'; end if;
+  if v_stato_b in ('Attiva', 'Sospesa') and (select stato_cassa from imprese where impresa_id = b) is distinct from 'Non in lista' then
+    raise exception 'B: l''anagrafica dice ancora «%» per un''impresa che la lista non porta più', v_stato_b; end if;
+  if coalesce((r ->> 'portate_non_in_lista')::int, 0) < 1 then
+    raise exception 'B: ceiv_applica non dice quante imprese ha portato a «Non in lista»: %', r; end if;
 
   -- N: creata in anagrafica e con il suo primo periodo
   if not exists (select 1 from imprese_cassa_storico where impresa_id = 'TSTPRV00A00A000A' and attuale and stato = 'Attiva' and fonte = 'lista') then
@@ -94,6 +97,10 @@ begin
   r := ceiv_storico_aggiorna('2099-02-28');
   if (r ->> 'saltato') is distinct from 'true' then raise exception 'lista monca non fermata: %', r; end if;
   if (select count(*) from imprese_cassa_storico) <> n then raise exception 'la lista monca ha scritto nello storico'; end if;
+  -- (04/12/2026) …e con una lista monca nessuna impresa passa a «Non in lista»
+  r := ceiv_applica('2099-02-28');
+  if coalesce((r ->> 'portate_non_in_lista')::int, 0) <> 0 then
+    raise exception 'la lista monca ha portato % imprese a «Non in lista»', r ->> 'portate_non_in_lista'; end if;
 end $$;
 
 -- chi non è entrato non legge lo storico e non chiama le funzioni
