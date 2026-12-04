@@ -214,9 +214,13 @@ export async function dettaglioFattura(id) {
      il controllo segnala e su cui nessuno ha deciso. Solo dove «Approva» c'è. Se non riesce, si dice e
      «Approva» resta spento (il database la rifiuterebbe comunque, senza controllo registrato). */
   let controlloErr = null;
+  /* (04/12/2026, controllo di coerenza) i verbali che il controllo non è riuscito a guardare restano «non
+     controllati» e il database rifiuta l'approvazione: prima qui «Approva» restava acceso e il clic veniva
+     rifiutato senza dire quale verbale. Ora controllaFattura li restituisce, col motivo. */
+  let daControllare = [];
   if (['ricevuta', 'verificata', 'standby'].includes(f.stato)) {
     toast('Controllo i verbali della fattura…');
-    try { await controllaVerbaliFattura(f.id); } catch (e) { controlloErr = e?.message || String(e); }
+    try { daControllare = (await controllaVerbaliFattura(f.id))?.daControllare || []; } catch (e) { controlloErr = e?.message || String(e); }
   }
   const [{ data: pp }, { data: inc }, { data: prot }, blocco] = await Promise.all([
     sb.from('s_prestazioni').select('*').eq('fattura_id', f.id).order('data'),
@@ -245,6 +249,7 @@ export async function dettaglioFattura(id) {
   /* «Approva» si accende solo se il controllo è riuscito e il database non trova niente che la fermi */
   const approvaSpento = fermata ? 'Prima il Coordinatore chiude i verbali che la fermano'
     : controlloErr ? 'Il controllo dei verbali non è riuscito: riapri la fattura per riprovare'
+      : daControllare.length ? `Il controllo non è riuscito a guardare ${daControllare.length === 1 ? 'un verbale' : daControllare.length + ' verbali'}: il database rifiuterebbe l'approvazione`
       : blocco.error ? 'Non sono riuscito a leggere che cosa ferma la fattura: riapri la fattura per riprovare' : '';
   const daDecidere = (blocco.data || []).filter((b) => /^da decidere:/.test(b.motivo || ''));
   const altrePendenze = (blocco.data || []).filter((b) => !daDecidere.includes(b));
@@ -265,6 +270,7 @@ export async function dettaglioFattura(id) {
     ${f.esterno || (!f.tecnico_id && f.corso_incarico_id) ? `<div class="dt-doc-riga"><strong>Soggetto esterno</strong> (non è un tecnico dell'ente): niente riepilogo attività da fatturare, ma la fattura entra nel mandato come le altre.${f.soggetto_email ? ` Avviso di pagamento a ${esc(f.soggetto_email)}.` : ' <span class="hint">Senza indirizzo e-mail l&rsquo;avviso di pagamento non parte.</span>'}</div>` : ''}
     ${f.corso_incarico_id ? `<div class="dt-doc-riga"><strong>Paga l'incarico di docenza</strong> n° ${f.corso_incarico_id}${incDoc ? ` — ${esc(incDoc.nominativo)}, corso n° ${incDoc.corso_id}${incDoc.corrispettivo != null ? `, corrispettivo ${euro(incDoc.corrispettivo)}` : ''}` : ''}</div>` : ''}
     ${f.note ? `<div class="dt-doc-riga"><strong>Note:</strong> ${esc(f.note)}</div>` : ''}
+    ${daControllare.length ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>⛔ Il controllo non è riuscito a guardare:</strong> ${daControllare.map((v) => `<strong>${esc(v.nr_verbale)}</strong> (${esc(v.motivo)})`).join(', ')}. Finché non li guarda «Approva» resta spento: apri il verbale nel gestionale per vedere che cosa non va, o avvisa chi segue l'app.</div>` : ''}
     ${controlloErr ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>Non sono riuscito a controllare i verbali della fattura</strong> (${esc(controlloErr)}): «Approva» resta spento finché il controllo non riesce. Riapri la fattura per riprovare.</div>` : ''}
     ${blocco.error ? `<div class="dt-doc-riga" style="color:#a01f00">Non sono riuscito a leggere i verbali che fermano la fattura (${esc(blocco.error.message)}): se ce ne sono, approvazione e mandato vengono rifiutati.</div>`
       : (blocco.data || []).length ? `<div class="dt-doc-riga" style="color:#a01f00"><strong>⛔ Non può andare in pagamento.</strong>

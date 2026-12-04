@@ -474,7 +474,9 @@ const isoData = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2
 
 /* TUTTE le visite, paginate come nello scadenzario del gestionale: l'ultima visita di
    un cantiere puo' essere di un altro tecnico (che l'ha gia' richiuso), e un taglio a
-   tempo nasconderebbe proprio i cantieri vecchi mai richiamati. Sono ~2.300 righe. */
+   tempo nasconderebbe proprio i cantieri vecchi mai richiamati. Sono ~2.300 righe.
+   (04/12/2026, controllo di coerenza) se una pagina non si legge la lettera NON si fa: prima l'errore finiva
+   in console e la lettera usciva con le sole visite lette fino a lì, cioè con meno cantieri da richiudere. */
 async function tutteLeVisite() {
   const PAGE = 1000;
   let out = [];
@@ -486,7 +488,7 @@ async function tutteLeVisite() {
          numero di verbale più alto: senza questo spareggio ogni app sceglieva a caso e
          le liste non coincidevano (08/09/2026, caso Caon: 0567/0568, 0796/0797/0799) */
       .order('data_visita', { ascending: false }).order('nr_verbale', { ascending: false }).range(off, off + PAGE - 1);
-    if (error) { console.error('tutteLeVisite', error); break; }
+    if (error) throw new Error('non sono riuscito a leggere le visite (lettera non preparata): ' + error.message);
     if (!data || !data.length) break;
     out = out.concat(data);
     if (data.length < PAGE) break;
@@ -496,8 +498,12 @@ async function tutteLeVisite() {
 
 /* Attivita' affidate al tecnico e non ancora concluse, oltre alle richieste di visita:
    docenze e conferenze su corsi aperti, pratiche di asseverazione in corso.
-   Il legame e' per NOME ("Cognome Titolo Nome"), la forma con cui le due tabelle
-   registrano il tecnico. */
+   Per le docenze il legame e' per NOME ("Cognome Titolo Nome"), la forma con cui s_corsi_incarichi
+   registra il docente. Per le asseverazioni (04/12/2026, controllo di coerenza) il legame e' per ID:
+   dal 09/2026 l'app asseverazione scrive in tecnico_principale l'id del tecnico e il gruppo di verifica
+   sta in a_pratica_gdv; cercando il cognome le pratiche in corso non uscivano mai. Il cognome resta
+   solo per le pratiche vecchie, dove i campi portano ancora il nome.
+   Una lettura che non riesce si dice: la lettera non esce con meno incarichi di quelli che ci sono. */
 async function sospesiDelTecnico(t) {
   const cognome = (t.tecnico_cognome || '').trim().toLowerCase();
   if (!cognome) return [];
@@ -505,11 +511,15 @@ async function sospesiDelTecnico(t) {
   /* (04/12/2026, B23) una pratica deliberata («Delibera», delibera_cptc) non è più lavoro del tecnico:
      la Commissione ha deciso, resta solo la trasmissione a FORMEDIL Italia, che fa la segreteria */
   const fuori = ['delibera_cptc', 'asseverata', 'diniego', 'archiviata'];
-  const [corsi, prat] = await Promise.all([
+  const [corsi, prat, gdv] = await Promise.all([
     sb.from('s_corsi').select('id, titolo, tipo, stato, data_inizio, data_fine').or(`stato.neq.chiuso,data_fine.gte.${oggi}`),
-    sb.from('a_pratica').select('id, numero_protocollo, tipo, stato, impresa_id, data_incarico, tecnico_principale, tecnico_verificatore2, prossimo_asseveratore')
+    sb.from('a_pratica').select('id, numero_protocollo, tipo, stato, impresa_id, data_incarico, tecnico_principale, tecnico_secondario, tecnico_verificatore2, prossimo_asseveratore')
       .not('stato', 'in', `(${fuori.join(',')})`),
-  ]).catch((e) => { console.error('sospesiDelTecnico', e); return [{ data: [] }, { data: [] }]; });
+    sb.from('a_pratica_gdv').select('pratica_id, ruolo, rgv').eq('tecnico_id', t.tecnico_id),
+  ]);
+  for (const [cosa, r] of [['i corsi', corsi], ['le pratiche di asseverazione', prat], ['i gruppi di verifica delle asseverazioni', gdv]]) {
+    if (r.error) throw new Error(`non sono riuscito a leggere ${cosa} (lettera non preparata): ${r.error.message}`);
+  }
 
   const out = [];
   /* (07/10/2026) una docenza è «in sospeso» finché la lezione non c'è stata: un corso già tenuto ma non ancora
@@ -536,12 +546,25 @@ async function sospesiDelTecnico(t) {
     (ii || []).forEach((i) => { imprese[i.impresa_id] = i.impresa_nome; });
   }
   for (const p of prat?.data || []) {
-    const chi = [p.tecnico_principale, p.tecnico_verificatore2, p.prossimo_asseveratore].filter(Boolean).join(' | ').toLowerCase();
-    if (!chi.includes(cognome)) continue;
+    const ruolo = ruoloInPratica(p, t, gdv?.data || []);
+    if (!ruolo) continue;
     out.push({ cosa: 'Asseverazione', rif: p.numero_protocollo || `pratica ${p.id}`,
-      titolo: imprese[p.impresa_id] || p.impresa_id || '', data: p.data_incarico, dettaglio: `stato: ${p.stato}` });
+      titolo: imprese[p.impresa_id] || p.impresa_id || '', data: p.data_incarico, dettaglio: `${ruolo} · stato: ${p.stato}` });
   }
   return out.sort((a, b) => String(a.data || '').localeCompare(String(b.data || '')));
+}
+
+/* (04/12/2026) che cosa fa il tecnico nella pratica di asseverazione, o '' se non c'entra: il gruppo di verifica
+   (a_pratica_gdv, per id) vince; poi tecnico_principale e tecnico_secondario, che dal 09/2026 portano l'id;
+   il cognome solo sui campi delle pratiche vecchie, che portano il nome */
+export function ruoloInPratica(p, t, gdv) {
+  const id = String(t?.tecnico_id || '');
+  const g = (gdv || []).find((r) => r.pratica_id === p.id);
+  if (g) return g.rgv ? 'responsabile del gruppo di verifica' : (g.ruolo || 'gruppo di verifica');
+  if (id && [p.tecnico_principale, p.tecnico_secondario].includes(id)) return 'gruppo di verifica';
+  const cognome = String(t?.tecnico_cognome || '').trim().toLowerCase();
+  const nomi = [p.tecnico_principale, p.tecnico_verificatore2, p.prossimo_asseveratore].filter(Boolean).join(' | ').toLowerCase();
+  return cognome && nomi.includes(cognome) ? 'gruppo di verifica' : '';
 }
 
 /* cantieri con ritorno previsto e richieste in attesa, dal gestionale */
@@ -556,12 +579,15 @@ function conAccount(testo, email) {
 
 async function datiLettera(t, inc) {
   const cognome = (t.tecnico_cognome || '').trim().toLowerCase();
-  const [vs, { data: rqAll }, sospesi] = await Promise.all([
+  const [vs, { data: rqAll, error: eRq }, sospesi] = await Promise.all([
     tutteLeVisite(),
     sb.from('incarichi').select('id, data_richiesta, tipologia_richiesta, tipo_richiesta, impresa, comune, tecnico_email, tecnico_nome')
       .eq('stato', 'aperto').order('data_richiesta'),
     sospesiDelTecnico(t),
   ]);
+  /* (04/12/2026, controllo di coerenza) gli incarichi aperti escono in lettera come «Richieste in attesa»:
+     se non si leggono la lettera non si fa, invece di uscire senza */
+  if (eRq) throw new Error('non sono riuscito a leggere le richieste in attesa (lettera non preparata): ' + eRq.message);
   /* lo storico importato da Access ha solo tecnico_nome ("De Marco Arch. Nicola"),
      senza email: filtrando sulla sola email le richieste sparivano */
   const email = (t.email || '').trim().toLowerCase();

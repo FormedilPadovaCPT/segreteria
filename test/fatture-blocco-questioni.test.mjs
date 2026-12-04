@@ -80,7 +80,7 @@ test('la mail elenca i verbali e non chiede di approvare la fattura', () => {
 test('nella segreteria «Approva» è della segreteria, spento se la fattura è ferma', () => {
   assert.doesNotMatch(fatture, /Approva \(coordinatore\)/);
   assert.match(fatture, /id="df-appr"\$\{approvaSpento \? ` disabled/);
-  assert.match(fatture, /const approvaSpento = fermata \?[\s\S]{0,120}: controlloErr \?[\s\S]{0,120}: blocco\.error \?/, 'spento se ferma, se il controllo non riesce o se la lettura fallisce');
+  assert.match(fatture, /const approvaSpento = fermata \?[\s\S]{0,120}: controlloErr \?[\s\S]{0,120}: daControllare\.length \?[\s\S]{0,220}: blocco\.error \?/, 'spento se ferma, se il controllo non riesce, se resta un verbale senza controllo (04/12/2026) o se la lettura fallisce');
   assert.match(fatture, /&& \(fermata \|\| blocco\.error\) \? `<button class="btn btn-ghost btn-sm" id="df-avvisa">/, 'l\'avviso si rimanda solo se ha qualcosa da dire');
   assert.match(fatture, /avvisoNonServe\(f\.avviso_appr_esito\)/, '«non serve» non è un avviso fallito');
   const home = leggi('js/home.js');
