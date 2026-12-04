@@ -32,6 +32,7 @@ import { TIPO_DOC_ACCESSO_NEGATO, CARTELLA_VAULT, oggettoLettera, paragrafiAcces
   destinatariSegnalazione, oggettoSegnalazione, scheletroSegnalazione, corpoUlterioreVisita, corpoPropostaConferenza,
   corpoDemanda, corpoRichiestaConferma } from './cantieri-critici-doc.js';
 import { APP_URL, GESTIONALE_URL } from './config.js';
+import { primoGiornoUfficio, collegaAvvisoChiusura } from './giorni-ufficio.js';
 
 export const GIORNI_TERMINE = 15;   /* quanto si aspetta che l'impresa ricontatti (deciso dall'utente) */
 
@@ -74,6 +75,9 @@ const EVENTI_A_MANO = {
 
 const oggi = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
 const fra = (giorni) => { const d = new Date(oggi() + 'T12:00:00'); d.setDate(d.getDate() + giorni); return d.toISOString().slice(0, 10); };
+/* il termine che si propone all'impresa: oggi + 15, spostato al primo giorno in cui l'ufficio
+   è aperto (lunedì-giovedì, fuori dalle chiusure; punto B17, 04/12/2026) */
+const termineProposto = () => primoGiornoUfficio(fra(GIORNI_TERMINE));
 const oraIt = (ts) => (ts ? new Date(ts).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const pill = (stato) => {
   const [c, l] = STATI[stato] || ['', stato];
@@ -191,11 +195,12 @@ export async function dettaglio(id, dopo = null) {
     <p class="hint" style="margin-top:8px">Quello che ha scritto il tecnico non si modifica, la cronologia non si corregge: si aggiunge. Per chiudere servono l'esito e la risposta dell'ufficio.
       Se l'impresa non si fa sentire si scrive «nessun contatto registrato», non «non ha risposto»: il silenzio dice della nostra attesa, non dell'impresa.</p>`);
 
+  const avvisoTermine = collegaAvvisoChiusura($('#cc-termine'));
   const campi = () => {
     const st = $('#cc-stato').value;
     $('#cc-termine-box').style.display = st === 'attesa_impresa' ? '' : 'none';
     $('#cc-esito-box').style.display = st === 'chiuso' ? '' : 'none';
-    if (st === 'attesa_impresa' && !$('#cc-termine').value) $('#cc-termine').value = fra(GIORNI_TERMINE);
+    if (st === 'attesa_impresa' && !$('#cc-termine').value) { $('#cc-termine').value = termineProposto(); avvisoTermine(); }
   };
   $('#cc-stato').addEventListener('change', campi);
   campi();
@@ -213,7 +218,7 @@ export async function dettaglio(id, dopo = null) {
     attendi(btn, true, 'Salvo…');
     const { error: e } = await sb.from('s_cantieri_critici').update({
       stato, gestione_note: gestione || null, priorita: $('#cc-priorita').value,
-      termine_il: stato === 'attesa_impresa' ? ($('#cc-termine').value || fra(GIORNI_TERMINE)) : null,
+      termine_il: stato === 'attesa_impresa' ? ($('#cc-termine').value || termineProposto()) : null,
       esito: stato === 'chiuso' ? esito : null,
       esito_visita_id: stato === 'chiuso' ? (forza.esito_visita_id || d.esito_visita_id || null) : null,
     }).eq('id', d.id);
@@ -370,7 +375,7 @@ async function preparaComunicazione(d, prec, dopo) {
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <div class="field" style="flex:1 1 220px"><label>Tecnico</label><input type="text" id="cm-tec" value="${esc(tecnicoNome)}"></div>
       <div class="field" style="flex:0 0 170px"><label>Telefono del tecnico</label><input type="tel" id="cm-tel" value="${esc(telRicordato)}" placeholder="facoltativo"></div>
-      <div class="field" style="flex:0 0 170px"><label>Ricontattare entro *</label><input type="date" id="cm-termine" value="${fra(GIORNI_TERMINE)}" min="${oggi()}"></div>
+      <div class="field" style="flex:0 0 170px"><label>Ricontattare entro *</label><input type="date" id="cm-termine" value="${termineProposto()}" min="${oggi()}"></div>
     </div>
     <div class="dt-doc-riga" style="background:#fdf6d8;border-radius:6px;padding:6px 8px">
       <label><input type="checkbox" id="cm-pec" ${d.priorita === 'alta' ? 'checked' : ''}> <strong>Caso critico</strong>: prepara anche la richiesta all'Amministrazione di inoltrarla dalla PEC aziendale</label>
@@ -392,6 +397,7 @@ async function preparaComunicazione(d, prec, dopo) {
   const mostraTesto = () => { $('#cm-testo').textContent = `${oggettoLettera(caso())}\n\n${paragrafi().join('\n\n')}`; };
   ['#cm-cant', '#cm-tec', '#cm-tel', '#cm-termine'].forEach((q) => $(q).addEventListener('input', mostraTesto));
   mostraTesto();
+  collegaAvvisoChiusura($('#cm-termine'));
 
   const destinatarioPdf = () => ({
     ragione_sociale: imp?.impresa_nome || d.impresa_nome,
@@ -539,6 +545,7 @@ function maschera(d, dopo, titolo, html, etichetta, onOk) {
       <button class="btn btn-ghost btn-sm" id="mk-indietro">← Torna al caso</button>
       <button class="btn btn-primary btn-sm" id="mk-ok">${etichetta}</button></div>`);
   $('#mk-indietro').addEventListener('click', () => dettaglio(d.id, dopo));
+  if ($('#mk-termine')) collegaAvvisoChiusura($('#mk-termine'));
   $('#mk-ok').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     attendi(btn, true, 'Preparo…');
@@ -575,7 +582,7 @@ async function proponiConferenza(d, dopo) {
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <div class="field" style="flex:1 1 260px"><label>A *</label><input type="text" id="mk-a" value="${esc(k.imp?.impresa_email_ref || k.imp?.impresa_email2 || '')}"></div>
       <div class="field" style="flex:1 1 220px"><label>Alla c.a.</label><input type="text" id="mk-ca"></div>
-      <div class="field" style="flex:0 0 170px"><label>Risposta entro</label><input type="date" id="mk-termine" value="${fra(GIORNI_TERMINE)}"></div>
+      <div class="field" style="flex:0 0 170px"><label>Risposta entro</label><input type="date" id="mk-termine" value="${termineProposto()}"></div>
     </div>`,
   '📄 Protocolla e prepara la mail', async () => {
     const a = $('#mk-a').value.trim();
@@ -593,7 +600,7 @@ async function proponiConferenza(d, dopo) {
     if (errProt) throw new Error('Protocollazione non riuscita: ' + errProt.message);
     const { error } = await evento(d, 'conferenza_proposta', `Proposta all'impresa una conferenza di cantiere (${codiceProtocollo(nuovo)}).`, { protocollo_id: nuovo.id, dati: { sigla: siglaProtocollo(nuovo), a } });
     if (error) throw new Error(error.message);
-    await scrivi(sb.from('s_cantieri_critici').update({ stato: 'attesa_impresa', termine_il: o.termine || fra(GIORNI_TERMINE), gestione_note: d.gestione_note || null }).eq('id', d.id), 's_cantieri_critici: riga non aggiornata');
+    await scrivi(sb.from('s_cantieri_critici').update({ stato: 'attesa_impresa', termine_il: o.termine || termineProposto(), gestione_note: d.gestione_note || null }).eq('id', d.id), 's_cantieri_critici: riga non aggiornata');
     const { scaricaEml } = await import('./eml.js');
     scaricaEml({ protocollo: { id: nuovo.id, codice: codiceProtocollo(nuovo) }, to: a, cc: [k.c.coordinatore_email].filter(Boolean), oggetto: `${oggetto} - Prot. ${siglaProtocollo(nuovo)}`, corpo, nomeFile: `proposta-conferenza-caso-${d.id}.eml` });
     toast(`Proposta protocollata (${codiceProtocollo(nuovo)}) e bozza scaricata.`, 'ok');
