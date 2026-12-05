@@ -46,7 +46,14 @@ export const TIPO_LABEL: Record<string, string> = {
   vis: 'Visita in Cantiere', cons: 'Richiesta Consulenza', att: 'Attestazione DM 132/2024',
   not: 'Notifica Cantiere', seg: 'Segnalazione Cantiere', qst: 'Questionario Sopralluogo',
   isc: 'Iscrizione a un evento',
+  /* (05/12/2026, controllo di coerenza C6) prima la ricevuta diceva «dtst ricevuta» */
+  dtst: 'Test proposto dal docente',
 }
+
+/* (05/12/2026) il riquadro «servizi gratuiti per le imprese C.E.I.V.» va solo nelle
+   ricevute dei servizi: un corso, un test, una firma o un questionario d'evento non
+   sono un servizio, e per loro la riga non è vera */
+const NON_SERVIZI = new Set(['isc', 'dtst', 'tst', 'prs', 'qev'])
 
 const TITOLO_CONFERMA: Record<string, string> = {
   rlst: 'Richiesta di affidamento RLST ricevuta',
@@ -59,6 +66,7 @@ const TITOLO_CONFERMA: Record<string, string> = {
   seg: 'Segnalazione Cantiere ricevuta',
   qst: 'Questionario ricevuto',
   isc: 'Richiesta di iscrizione ricevuta',
+  dtst: 'Test ricevuto',
 }
 
 /* deep link dell'app segreteria per tipo: #<prefisso>-<id> apre la pratica */
@@ -565,6 +573,10 @@ export function mailConferma(tipo: string, d: Dati, prog: number, evento: Evento
       <p style="margin:0 0 12px">Gentile utente,</p>
       <p style="margin:0 0 12px">grazie per la collaborazione: abbiamo ricevuto la vostra Segnalazione Cantiere il <strong>${escHtml(quando)}</strong>.</p>
       <p style="margin:0">Il nostro ufficio prenderà in carico la pratica${chiuso ? '' : ' nel più breve tempo possibile'}. Il nome di chi segnala resta riservato e non viene comunicato all'impresa.</p>${nonVoi}`
+    : tipo === 'dtst' ? `
+      <p style="margin:0 0 12px">Gentile docente,</p>
+      <p style="margin:0 0 12px">abbiamo ricevuto il <strong>${escHtml(quando)}</strong> il test che ci avete proposto.</p>
+      <p style="margin:0">La segreteria lo porta nella verifica del corso; se serve un chiarimento vi scrive. Per qualsiasi comunicazione citate il numero di ricevuta.</p>${nonVoi}`
     : tipo === 'qst' ? `
       <p style="margin:0 0 12px">Gentile utente,</p>
       <p style="margin:0">grazie per il tempo dedicato al questionario, ricevuto il <strong>${escHtml(quando)}</strong>. Le vostre risposte ci aiutano a migliorare il servizio di sopralluogo.</p>${nonVoi}`
@@ -588,7 +600,7 @@ export function mailConferma(tipo: string, d: Dati, prog: number, evento: Evento
     ${corpo}
   </td></tr>
   ${chiuso ? riquadroChiusura(MAIL.ARANCIO, MAIL.FONT) : ''}
-  ${tipo === 'isc' ? '' /* un corso o un convegno non è un servizio: la quota la dice il listino, non questa riga */ : `<tr><td style="padding:22px 32px 0">
+  ${NON_SERVIZI.has(tipo) ? '' /* un corso, un convegno o un test non è un servizio: la quota la dice il listino, non questa riga */ : `<tr><td style="padding:22px 32px 0">
     <table width="100%" cellpadding="0" cellspacing="0"><tr>
       <td style="background:#eaf3de;border-left:4px solid ${MAIL.VERDE};padding:13px 16px;font-family:${MAIL.FONT};font-size:13.5px;color:#3b6d11;line-height:1.6">
         I servizi di Formedil Padova sono <strong>completamente gratuiti</strong> per le imprese iscritte alla CEIV in regola con i versamenti.</td>

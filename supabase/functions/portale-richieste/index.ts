@@ -404,8 +404,11 @@ async function agganciaPropostaTest(sb: SB, d: Dati): Promise<Dati> {
       ...(r?.parte_id ? { parte_id: r.parte_id } : {}),
     }
   }
-  await sb.rpc('dtest_segna_consegnato', { p_invito_id: r.invito_id })
+  /* (05/12/2026) l'esito si legge: un invito non segnato «consegnato» farebbe
+     credere che il docente non abbia risposto. La proposta si salva lo stesso, col motivo. */
+  const { error: eSegna } = await sb.rpc('dtest_segna_consegnato', { p_invito_id: r.invito_id })
   return {
+    ...(eSegna ? { riferimento_esito: 'agganciato, ma invito non segnato consegnato: ' + eSegna.message } : {}),
     corso_id: r.corso_id, invito_id: r.invito_id, nominativo: r.nominativo,
     /* l'invito puo' riguardare un MODULO: la proposta se lo porta dietro, e
        le domande finiranno in quella verifica e non nel mucchio del corso */
@@ -1198,7 +1201,9 @@ async function richiesta(sb: SB, sa: Dati, grezzo: Dati, dimensione: number, ipH
      compromesso, da li' non si potrebbero comunque creare pratiche senza
      limite (13/09/2026). Oltre il tetto la richiesta resta in cassetta e la
      riprende il giro successivo. */
-  const { data: gia } = await sb.from('s_portale_ricezioni').select('id').eq('submission_id', subId).maybeSingle()
+  const { data: gia, error: errGia } = await sb.from('s_portale_ricezioni').select('id').eq('submission_id', subId).maybeSingle()
+  /* (05/12/2026) una lettura non riuscita non è «mai arrivata»: senza saperlo non si conta la quota */
+  if (errGia) throw new Error('ricezione precedente non verificata: ' + errGia.message)
   if (!gia) {
     const quota = cassetta
       ? { p_ip: 'cassetta', p_max_ora: MAX_ORA_CASSETTA, p_max_ora_ip: MAX_ORA_CASSETTA }

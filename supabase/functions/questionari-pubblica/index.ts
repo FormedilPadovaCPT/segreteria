@@ -8,7 +8,11 @@
 // Chi può chiamarla:
 //   - la segreteria dall'app (quando apre il questionario o ne cambia le
 //     domande), col proprio accesso;
-//   - un giro pianificato, con X-Questionari-Token = s_config.questionari_token.
+//   - il giro pg_cron questionari-pubblica-giro (dal 05/12/2026; prima questa
+//     riga lo prometteva e il giro non esisteva), con X-Questionari-Token =
+//     s_config.questionari_token: ogni ora dalle 6:35 alle 17:35 UTC ritenta
+//     SOLO le pubblicazioni con esito «non pubblicato…» di eventi non passati
+//     (public.s_questionari_da_ripubblicare); se non ce ne sono non chiama.
 //
 // Che cosa manda: codice, titolo, genere, data, sede, chiusura e il testo
 // delle domande. Della firma parte SOLO l'impronta sha256: il segreto non

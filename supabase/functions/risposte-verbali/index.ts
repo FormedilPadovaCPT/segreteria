@@ -15,7 +15,9 @@
 // questionario al posto dell'impresa per non perderli. A chi ha scritto non
 // si risponde (decisione dell'utente): ci pensa il tecnico, che riceve la mail.
 //
-// COSA FA. Ogni ora, in orario d'ufficio, legge (in sola lettura) le mail
+// COSA FA. Ogni ora, in orario d'ufficio (dal 05/12/2026 lunedì-giovedì, e il
+// giro pg_cron esce subito se public.s_ufficio_aperto() dice chiuso: pausa
+// pranzo, lunedì dopo le 16, chiusura natalizia), legge (in sola lettura) le mail
 // arrivate con un numero di verbale nell'oggetto, scarta quelle scritte da
 // dentro l'ente e le risposte automatiche (regole in
 // risposte-verbali-lettura.js, provate con `node --test`), aggancia la visita
@@ -62,8 +64,12 @@ const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o, null, 2), { status, headers: { 'Content-Type': 'application/json', ...CORS } })
 
 const NOME_MITTENTE = 'Formedil Padova - Area Sicurezza e Salute'
-/* il giro è orario, ma da venerdì sera a lunedì mattina passano 62 ore */
-const GIORNI_INDIETRO = 4
+/* il giro è orario, ma l'ufficio si ferma: da giovedì sera a lunedì mattina
+   passano 87 ore, e la chiusura natalizia dal 24/12 al 07/01 (riapertura lunedì
+   11/01) ne tiene ferme 19 giornate. Si guarda indietro 21 giorni, così alla
+   riapertura partono anche le risposte arrivate nel frattempo; quelle già
+   trattate le scarta il registro s_mail_risposte_verbali (05/12/2026, era 4). */
+const GIORNI_INDIETRO = 21
 const MAX_MESSAGGI = 100
 /* oltre, gli allegati restano nella casella: la mail parte lo stesso */
 const MAX_ALLEGATI_BYTE = 18 * 1024 * 1024
