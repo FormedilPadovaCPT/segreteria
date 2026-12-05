@@ -58,7 +58,9 @@ set local role authenticated;
 do $$
 declare o uuid; n uuid; r record;
 begin
-  select id into o from public.a_pratica where storico and protocollo_territoriale is not null limit 1;
+  -- (05/12/2026, tests-db/65) l'impresa dev'essere C.E.I.V. attiva, se no «Riprendi» si ferma prima
+  select p.id into o from public.a_pratica p join public.imprese i on i.impresa_id = p.impresa_id
+   where p.storico and p.protocollo_territoriale is not null and i.stato_cassa = 'Attiva' limit 1;
   assert o is not null, 'serve una pratica storica col protocollo .Ass';
   n := public.a_riprendi_pratica(o, null, true);
   select * into r from public.a_pratica where id = n;
