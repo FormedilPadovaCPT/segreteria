@@ -461,7 +461,7 @@ function rientroVisita(v) {
 }
 function rientroFormedil(dataVisita, acc, ipc) {
   const n = +acc || 1;
-  const i = ipc || 'NR';
+  const i = String(ipc || '').trim().toUpperCase() || 'NR';   // (05/12/2026) come ciclo_regola e fp_regola_giorni
   let giorni = null;
   if (n === 1) giorni = i === 'ALTO' ? 3 : (i === 'MEDIO' || i === 'BASSO') ? 22 : null;
   else if (n === 2) giorni = i === 'ALTO' ? 3 : i === 'MEDIO' ? 22 : null;
