@@ -26,7 +26,7 @@
    Sostituisce js/dinieghi.js del 16/09/2026.
    ============================================================ */
 
-import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, chiudiDrawer, codiceProtocollo, siglaProtocollo, scrivi } from './core.js';
+import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, chiudiDrawer, codiceProtocollo, siglaProtocollo, scrivi, codiceProtocolloScritto } from './core.js';
 import { TIPO_DOC_ACCESSO_NEGATO, CARTELLA_VAULT, oggettoLettera, paragrafiAccessoNegato, paragrafiSollecito,
   corpoMail, corpoRichiestaPec, nomeFileLettera, TIPO_DOC_SEGNALAZIONE, TIPO_DOC_CONFERENZA, SEGNAPOSTO_MERITO, DESTINAZIONI,
   destinatariSegnalazione, oggettoSegnalazione, scheletroSegnalazione, corpoUlterioreVisita, corpoPropostaConferenza,
@@ -648,7 +648,7 @@ async function demanda(d, eventi, dopo) {
 
 async function registraDecisione(d, dopo) {
   maschera(d, dopo, '✍️ Proposta o decisione', `
-    <p class="hint">Qui si scrive la decisione del Presidente, o la proposta del Direttore o della Commissione Sicurezza, arrivata per mail, verbale o a voce. Se segnalare lo decide solo il Presidente. Resta in cronologia con la tua firma: scrivi come l'hai saputo (mail, verbale della Commissione, a voce).</p>
+    <p class="hint">Qui si scrive la proposta del Direttore o della Commissione Sicurezza, un parere, o la decisione del Presidente arrivata fuori dall'app. Se segnalare lo decide solo il Presidente: di norma decide lui dal gestionale. Se ha deciso per mail o su un foglio firmato, il documento si protocolla prima in entrata e qui se ne scrive il numero: <strong>senza protocollo la sua decisione non si registra</strong>, e a voce non basta. Resta in cronologia con la tua firma: scrivi come l'hai saputo.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <div class="field" style="flex:1 1 220px"><label>Chi</label>
         <select id="mk-chi"><option value="Presidente">Presidente (decide)</option><option value="Vicepresidente">Vicepresidente (parere)</option><option value="Coordinatore">Coordinatore (parere)</option><option value="Direttore">Direttore (propone)</option><option value="Commissione Sicurezza">Commissione Sicurezza (propone)</option></select></div>
@@ -656,11 +656,23 @@ async function registraDecisione(d, dopo) {
         <select id="mk-cosa"><option value="segnalare">segnalare agli organi di vigilanza</option><option value="non_segnalare">non segnalare</option><option value="altro">altro (scrivilo sotto)</option></select></div>
       <div class="field" style="flex:0 0 160px"><label>Il</label><input type="date" id="mk-data" value="${oggi()}" max="${oggi()}"></div>
     </div>
+    <div class="field" id="mk-prot-box"><label>Protocollo in entrata del documento del Presidente *</label><input id="mk-prot" placeholder="Prot_26-27_0123" style="max-width:220px"></div>
     <div class="field"><label>Come risulta, e le indicazioni date *</label><textarea id="mk-testo" rows="3" style="width:100%"></textarea></div>`,
   '💾 Registra', async () => {
     const testo = $('#mk-testo').value.trim();
     if (!testo) { toast('Scrivi come risulta la decisione.', 'err'); return false; }
     const chi = $('#mk-chi').value, cosa = $('#mk-cosa').value;
+    /* (05/12/2026) la decisione del Presidente scritta da altri vuole il documento
+       protocollato in cui l'ha presa: lo pretende anche il database */
+    let prot = null;
+    if (chi === 'Presidente') {
+      const codice = codiceProtocolloScritto($('#mk-prot').value);
+      if (!codice) { toast('Scrivi il protocollo in entrata del documento del Presidente, per esempio Prot_26-27_0123. Se non è ancora protocollato, protocollalo prima.', 'err'); return false; }
+      const { data: p, error: eP } = await sb.from('s_protocollo').select('id, codice, direzione, oggetto').eq('codice', codice).maybeSingle();
+      if (eP) throw new Error('Non sono riuscito a leggere il protocollo ' + codice + ': ' + eP.message);
+      if (!p) { toast(`Il protocollo ${codice} non esiste: controlla il numero.`, 'err'); return false; }
+      prot = p;
+    }
     /* (16/11/2026) decide solo il Presidente (decisione_organo); Direttore e Commissione propongono:
        il Direttore nella sua riga autorizzazione_direttore, la Commissione in una «decisione» marcata proposta */
     const parere = chi === 'Vicepresidente' || chi === 'Coordinatore';
@@ -668,12 +680,16 @@ async function registraDecisione(d, dopo) {
     const frase = cosa === 'altro' ? '' : `${verbo} ${cosa === 'segnalare' ? 'segnalare agli organi di vigilanza' : 'non segnalare'}. `;
     const tipo = chi === 'Presidente' ? 'decisione_organo' : chi === 'Direttore' ? 'autorizzazione_direttore' : 'decisione';
     const { error } = await sb.from('s_cantieri_critici_eventi').insert({
-      critico_id: d.id, tipo, visibile_tecnico: true,
-      testo: `${chi}, ${dataIt($('#mk-data').value)}: ${frase}${testo}`, dati: { chi, cosa, data: $('#mk-data').value, ...(chi === 'Presidente' ? {} : { valore: parere ? 'parere' : 'proposta' }) },
+      critico_id: d.id, tipo, visibile_tecnico: true, protocollo_id: prot ? prot.id : null,
+      testo: `${chi}, ${dataIt($('#mk-data').value)}: ${frase}${testo}${prot ? ` (${prot.codice})` : ''}`,
+      dati: { chi, cosa, data: $('#mk-data').value, ...(prot ? { protocollo: prot.codice } : {}), ...(chi === 'Presidente' ? {} : { valore: parere ? 'parere' : 'proposta' }) },
     });
     if (error) throw new Error(error.message);
     toast('Registrato in cronologia.', 'ok');
   });
+  const protVisibile = () => { $('#mk-prot-box').style.display = $('#mk-chi').value === 'Presidente' ? '' : 'none'; };
+  $('#mk-chi').addEventListener('change', protVisibile);
+  protVisibile();
 }
 
 /* La segnalazione riguarda un CANTIERE, non un verbale: si scelgono i verbali
@@ -687,7 +703,7 @@ async function segnalaOrgani(d, eventi, dopo) {
   const dest0 = destinatariSegnalazione('spisal_pc_itl', k.contatti);
   maschera(d, dopo, '📨 Segnalazione a SPISAL / ITL', `
     ${deciso ? '<p class="hint">✅ In cronologia risulta la decisione del Presidente di segnalare.</p>'
-      : `<div class="dt-doc-riga" style="background:#ffdcd6;border-radius:6px;padding:6px 8px">⚠️ In cronologia <strong>non risulta la decisione del Presidente</strong> di segnalare: la parola è solo sua: il parere del Vicepresidente e le proposte di Direttore e Commissione Sicurezza non bastano. Portagli prima il caso («Porta al Presidente / alla Commissione», oppure «Chiedi la proposta del Direttore», che glielo porta da sola) o registra la decisione arrivata per altra via («Registra proposta o decisione»): qui ti verrà chiesto di confermare due volte.</div>`}
+      : `<div class="dt-doc-riga" style="background:#ffdcd6;border-radius:6px;padding:6px 8px">⛔ In cronologia <strong>non risulta la decisione del Presidente</strong> di segnalare, e senza la sua decisione la segnalazione <strong>non si protocolla</strong>: la parola è solo sua, il parere del Vicepresidente e le proposte di Direttore e Commissione Sicurezza non bastano. Portagli prima il caso («Porta al Presidente / alla Commissione», oppure «Chiedi la proposta del Direttore», che glielo porta da sola), o registra la decisione arrivata per mail o su carta col suo protocollo in entrata («Registra proposta o decisione»).</div>`}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
       <div class="field" style="flex:1 1 260px"><label>A chi</label>
         <select id="sg-dest">${Object.entries(DESTINAZIONI).map(([v, [l]]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
@@ -710,7 +726,11 @@ async function segnalaOrgani(d, eventi, dopo) {
     if (testo.includes(SEGNAPOSTO_MERITO.slice(0, 14))) { toast('Nel testo c\'è ancora il segnaposto: il merito della segnalazione va scritto prima di protocollare.', 'err'); return false; }
     const dest = destinatariSegnalazione($('#sg-dest').value, k.contatti, $('#sg-ceiv').checked);
     if (!dest.a.length) { toast('Manca l\'indirizzo del destinatario: controlla s_config.organi_vigilanza_contatti.', 'err'); return false; }
-    if (!deciso && !confirm('In cronologia non risulta la decisione del Presidente. Una segnalazione agli organi di vigilanza la decide il Presidente; Direttore e Commissione Sicurezza propongono. Vuoi procedere lo stesso?')) return false;
+    /* (05/12/2026) senza la decisione del Presidente non si protocolla: si rilegge dal database
+       adesso, prima di consumare un numero (prima bastava confermare due volte) */
+    const { data: decisa, error: eDec } = await sb.rpc('s_critico_deciso_segnalare', { p_id: d.id });
+    if (eDec) throw new Error('Non sono riuscito a leggere la decisione del Presidente: ' + eDec.message);
+    if (decisa !== true) { toast('In cronologia non risulta la decisione del Presidente di segnalare: senza la sua decisione la segnalazione non si protocolla.', 'err'); return false; }
     if (!confirm(`Protocollo in uscita la segnalazione per il cantiere di ${k.caso.cantiere_breve} e preparo la bozza per ${dest.a.join(', ')}. Procedo?`)) return false;
 
     const scelti = [...document.querySelectorAll('.sg-f:checked')].map((x) => ({ id: x.value, nome: x.dataset.nome }));

@@ -102,6 +102,15 @@ export function codiceProtocollo(p) {
   return `${p.numero ?? ''}${coda}`;
 }
 
+/* Un codice della serie unica scritto a mano (05/12/2026): «Prot_26-27_0123»,
+   «prot 26-27 123», «26/27_123» diventano «Prot_26-27_0123»; tutto il resto è
+   '' (il numero da solo non basta: l'esercizio non si indovina). */
+export function codiceProtocolloScritto(s) {
+  const m = String(s ?? '').trim().match(/^(?:prot[\s_.]*)?(\d{2})\s*[-/]\s*(\d{2})[\s_/-]+(\d{1,4})$/i);
+  if (!m) return '';
+  return `Prot_${m[1]}-${m[2]}_${m[3].padStart(4, '0')}`;
+}
+
 /* Come si scrive su un documento, in un QR o in un nome di file:
    sempre con il prefisso Prot_, come vuole la convenzione del vault. */
 export function siglaProtocollo(p) {

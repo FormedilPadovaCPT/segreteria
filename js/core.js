@@ -47,7 +47,7 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
    chi importa da core.js continua a trovarle dov'erano. */
 export {
   esc, dataIt, leggiData, oggiIso, opzioniTendina,
-  codiceProtocollo, siglaProtocollo, protocolloEsteso, esercizioDi,
+  codiceProtocollo, siglaProtocollo, protocolloEsteso, esercizioDi, codiceProtocolloScritto,
 } from './comune.js';
 
 let toastTimer;
