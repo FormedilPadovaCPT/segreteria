@@ -17,16 +17,20 @@ declare
   r jsonb; qid bigint; qid2 bigint; ok boolean; msg text; n int;
 begin
   /* una fattura con almeno due verbali definitivi (quelli già fatturati sono storici e spesso non «completi»
-     per verbale_mancanze: la richiusura del tecnico qui si simula, chiudi_verbale ha il suo test, il 23) */
-  select p.fattura_id, min(v.visita_id), max(v.visita_id) into fid, vid, vid2
-    from public.s_prestazioni p join public.visite v on v.visita_id = p.visita_id
-   where p.fattura_id is not null and v.stato = 'definitivo' and coalesce(v.elimina, 0) = 0
-   group by p.fattura_id having count(*) >= 2
-   order by p.fattura_id desc limit 1;
+     per verbale_mancanze: la richiusura del tecnico qui si simula, chiudi_verbale ha il suo test, il 23)
+     e senza blocchi già aperti (05/12/2026: la 900 ne aveva uno vero e il conto non tornava più) */
+  select x.fattura_id, x.v1, x.v2 into fid, vid, vid2
+    from (select p.fattura_id, min(v.visita_id) as v1, max(v.visita_id) as v2
+            from public.s_prestazioni p join public.visite v on v.visita_id = p.visita_id
+           where p.fattura_id is not null and v.stato = 'definitivo' and coalesce(v.elimina, 0) = 0
+           group by p.fattura_id having count(*) >= 2) x
+   where not exists (select 1 from public.fattura_questioni_aperte(array[x.fattura_id]))
+   order by x.fattura_id desc limit 1;
   assert fid is not null and vid <> vid2, 'serve una fattura con due verbali definitivi';
   update public.s_fatture_tecnici set stato = 'verificata' where id = fid;
 
-  /* si lavora come il Coordinatore: s_fattura_decisione non lascia passare postgres */
+  /* si lavora come il Coordinatore; s_fattura_decisione, che non lascia passare postgres, dal 02/12/2026 la
+     chiama la segreteria (la fattura la approva lei), quindi lì si cambia indirizzo e poi si torna */
   perform set_config('request.jwt.claims', json_build_object('email', (select lower(valore) from public.s_config where chiave = 'coordinatore_email'), 'role', 'authenticated')::text, true);
 
   /* segnalazione */
@@ -52,6 +56,7 @@ begin
   begin update public.s_fatture_tecnici set stato = 'approvata' where id = fid; exception when others then msg := sqlerrm; ok := msg like '%non può andare in pagamento%'; end;
   assert ok, 'con una questione aperta la fattura non si approva: ' || coalesce(msg, '(nessun errore)');
   ok := false; msg := null;
+  perform set_config('request.jwt.claims', json_build_object('email', 'cptpd@did.formedilpadova.it', 'role', 'authenticated')::text, true);
   begin perform public.s_fattura_decisione(fid, 'approvata', null); exception when others then msg := sqlerrm; ok := msg like '%non può andare in pagamento%'; end;
   assert ok, 'neanche dalla funzione della decisione: ' || coalesce(msg, '(nessun errore)');
   ok := false; msg := null;
@@ -59,6 +64,7 @@ begin
   assert ok, 'né va in mandato: ' || coalesce(msg, '(nessun errore)');
   perform public.s_fattura_decisione(fid, 'standby', 'verbale da sistemare');
   assert (select stato from public.s_fatture_tecnici where id = fid) = 'standby', 'lo stand-by resta possibile';
+  perform set_config('request.jwt.claims', json_build_object('email', (select lower(valore) from public.s_config where chiave = 'coordinatore_email'), 'role', 'authenticated')::text, true);
 
   /* la risposta del tecnico */
   ok := false; msg := null;
@@ -75,8 +81,14 @@ begin
   ok := false; msg := null;
   begin perform public.vq_chiudi(qid, 'risolta', null); exception when others then msg := sqlerrm; ok := msg like '%già chiusa%'; end;
   assert ok, 'una questione chiusa non si richiude: ' || coalesce(msg, '(nessun errore)');
+  /* il controllo dei verbali che l'app segreteria fa aprendo la fattura (punto B2, 03/12/2026), qui simulato */
+  insert into public.visite_controllo_esiti (visita_id, controllato_il, origine)
+  select distinct p.visita_id, clock_timestamp(), 'prova 45' from public.s_prestazioni p where p.fattura_id = fid
+  on conflict (visita_id) do update set controllato_il = excluded.controllato_il;
+  perform set_config('request.jwt.claims', json_build_object('email', 'cptpd@did.formedilpadova.it', 'role', 'authenticated')::text, true);
   perform public.s_fattura_decisione(fid, 'approvata', null);
   assert (select stato from public.s_fatture_tecnici where id = fid) = 'approvata', 'chiusa la questione, la fattura si approva';
+  perform set_config('request.jwt.claims', json_build_object('email', (select lower(valore) from public.s_config where chiave = 'coordinatore_email'), 'role', 'authenticated')::text, true);
 
   /* «fai passare» chiude subito */
   update public.s_fatture_tecnici set stato = 'verificata' where id = fid;
