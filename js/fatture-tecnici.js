@@ -835,7 +835,15 @@ async function chiudiMese(t, inc) {
   /* una riga CHIUSA (non si fattura piu', 21/09/2026) non si ripropone
      spuntata: resta visibile perche' si sappia che c'e', e si riapre
      dalla scheda «Prestazioni e storico». */
-  const righe = [...arretrate, ...maiReg, ...(calc || [])].map((r, k) => ({ ...r, k, sel: !r.fattura_id && !r.chiusa_il && !r.mai, gia: !!r.prestazione_id }));
+  /* BOZZE (05/12/2026, deciso dall'utente: «senza spunta»; controllo di coerenza, rapporto 4 punto B3) — il calcolo
+     prende ogni visita non eliminata del mese, anche col verbale che il tecnico non ha ancora chiuso, e la riga nasceva
+     spuntata: salvando, si pagava un verbale non finito. Ora si vede, senza spunta e con la casella spenta. Quando il
+     tecnico lo chiude torna normale; se il mese intanto è chiuso, ricompare fra le «mai registrate». Una visita già
+     congelata e poi riaperta non è affar suo: la ferma la riapertura sul pagamento. Il database rifiuta comunque una
+     prestazione nuova su un verbale in bozza (trigger s_tg_prestazione_verbale_chiuso). */
+  const inBozza = (r) => !!r.visita_id && !!r.stato_visita && r.stato_visita !== 'definitivo' && !r.prestazione_id;
+  const righe = [...arretrate, ...maiReg, ...(calc || [])].map((r, k) => ({ ...r, k, bozza: inBozza(r), sel: !r.fattura_id && !r.chiusa_il && !r.mai && !inBozza(r), gia: !!r.prestazione_id }));
+  const nBozze = righe.filter((r) => r.bozza).length;
   const fisc = fiscDi(t.tecnico_id, meseRange(anno, mese).a);
 
   /* PENDENZE (02/12/2026, chiesto dall'utente) — i verbali che fermeranno la fattura (fuori procedura da decidere,
@@ -864,6 +872,9 @@ async function chiudiMese(t, inc) {
         : (pend.data || []).length ? `<div class="dt-doc-riga" style="margin-bottom:8px;color:#a01f00"><strong>⛔ La fattura di questo riepilogo si fermerà:</strong>
         ${(pend.data || []).map((p) => `<strong>${esc(p.nr_verbale || '')}</strong> (${esc(p.motivo)})`).join(', ')}.
         <br><span class="hint" style="color:inherit">Il mese si chiude e il riepilogo parte lo stesso, ma la fattura che copre questi verbali non potrà essere approvata né andare in mandato finché il Coordinatore non decide, nella Zona Coordinatore del gestionale («Verbali da sistemare» o «Visite fuori procedura»). Se togli la spunta, la riga resta da fatturare in un mese successivo.</span></div>` : ''}
+      ${nBozze ? `<div class="dt-doc-riga" style="margin-bottom:8px"><strong>${nBozze === 1 ? '1 verbale del mese è ancora in bozza' : `${nBozze} verbali del mese sono ancora in bozza`}</strong>:
+        il tecnico non ${nBozze === 1 ? 'l’ha' : 'li ha'} ancora chius${nBozze === 1 ? 'o' : 'i'}, quindi ${nBozze === 1 ? 'resta' : 'restano'} in elenco senza spunta e non si ${nBozze === 1 ? 'può' : 'possono'} pagare.
+        Quando il tecnico chiude il verbale la riga torna normale; se nel frattempo il mese è chiuso, ricompare in una chiusura successiva fra le attività mai registrate.</div>` : ''}
       ${eMai ? `<div class="dt-doc-riga" style="margin-bottom:8px;color:var(--rosso,#c0392b)">Non sono riuscito a cercare le attività dei mesi passati mai registrate (${esc(eMai.message)}): questa chiusura potrebbe non vederle tutte.</div>` : ''}
       ${maiReg.length ? `<div class="dt-doc-riga" style="margin-bottom:8px"><strong>${maiReg.length} attività di mesi già chiusi mai entrate in un riepilogo</strong>
         (per esempio una spunta tolta, o un incarico arrivato dopo la chiusura). Sono <strong>senza spunta</strong>: alcune possono essere
@@ -873,15 +884,15 @@ async function chiudiMese(t, inc) {
       <div class="table-wrap"><table class="tbl" style="min-width:0">
         <thead><tr><th></th><th>Fonte</th><th>Data</th><th>Tipo</th><th>Descrizione</th><th>Q.tà</th><th>Tariffa</th><th>Netto</th><th>Stato</th></tr></thead>
         <tbody>${righe.map((r) => `<tr data-k="${r.k}" ${r.fattura_id ? 'style="opacity:.55"' : ''}>
-          <td><input type="checkbox" data-sel="${r.k}" ${r.sel ? 'checked' : ''} ${r.fattura_id || r.chiusa_il ? 'disabled' : ''}></td>
+          <td><input type="checkbox" data-sel="${r.k}" ${r.sel ? 'checked' : ''} ${r.fattura_id || r.chiusa_il || r.bozza ? 'disabled' : ''}></td>
           <td class="hint">${esc(r.sorgente)}</td>
           <td>${dataIt(String(r.data || '').slice(0, 10))}</td>
           <td><select data-tipo="${r.k}" class="inp inp-sm">${Object.entries(TIPI_PRESTAZIONE).map(([v, l]) => `<option value="${v}" ${r.tipo === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
-          <td>${esc((r.descrizione || '').slice(0, 60))}${r.nr_verbale ? ` <span class="hint">${esc(r.nr_verbale)}</span>` : ''}${r.avviso ? `<br><span class="dt-cella dt-senzadata" style="padding:0 5px">${esc(r.avviso)}</span>` : ''}${pendDi[r.visita_id] && !r.fattura_id ? `<br><span class="dt-cella dt-scaduto" style="padding:0 5px">⛔ ferma la fattura: ${esc(pendDi[r.visita_id].join('; '))}</span>` : ''}</td>
+          <td>${esc((r.descrizione || '').slice(0, 60))}${r.nr_verbale ? ` <span class="hint">${esc(r.nr_verbale)}</span>` : ''}${r.avviso ? `<br><span class="dt-cella dt-senzadata" style="padding:0 5px">${esc(r.avviso)}</span>` : ''}${r.bozza ? `<br><span class="dt-cella dt-scaduto" style="padding:0 5px">✎ verbale in bozza: il tecnico non l’ha ancora chiuso, non si può pagare</span>` : ''}${pendDi[r.visita_id] && !r.fattura_id ? `<br><span class="dt-cella dt-scaduto" style="padding:0 5px">⛔ ferma la fattura: ${esc(pendDi[r.visita_id].join('; '))}</span>` : ''}</td>
           <td><input type="number" step="0.5" min="0" data-q="${r.k}" value="${r.quantita ?? 1}" style="width:58px"></td>
           <td><input type="number" step="0.01" min="0" data-t="${r.k}" value="${r.tariffa_unitaria ?? ''}" style="width:72px"></td>
           <td><strong data-imp="${r.k}">${euro(r.importo)}</strong></td>
-          <td>${r.fattura_id ? '<span class="dt-cella dt-ok" style="padding:0 5px">fatturata</span>' : r.chiusa_il ? '<span class="dt-cella dt-scaduto" style="padding:0 5px">chiusa</span>' : r.gia ? '<span class="dt-cella dt-senzadata" style="padding:0 5px">congelata</span>' : '<span class="hint">nuova</span>'}</td>
+          <td>${r.fattura_id ? '<span class="dt-cella dt-ok" style="padding:0 5px">fatturata</span>' : r.chiusa_il ? '<span class="dt-cella dt-scaduto" style="padding:0 5px">chiusa</span>' : r.bozza ? '<span class="dt-cella dt-senzadata" style="padding:0 5px">bozza</span>' : r.gia ? '<span class="dt-cella dt-senzadata" style="padding:0 5px">congelata</span>' : '<span class="hint">nuova</span>'}</td>
         </tr>`).join('') || '<tr><td colspan="9" class="empty">Nessuna prestazione trovata nel mese.</td></tr>'}</tbody></table></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
         <span class="dt-cella dt-ok" style="padding:4px 10px">Selezionate: <strong id="cm-n">${righe.filter((r) => r.sel).length}</strong> · netto <strong id="cm-tot">${euro(tot)}</strong> · lordo <strong id="cm-lordo">${euro(lordoDi(tot, fisc))}</strong>
