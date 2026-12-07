@@ -42,6 +42,10 @@ begin
          'pratiche non ancora in commissione proposte per il pagamento (' || array_to_string(aperte, ', ') || ')';
 
   -- in commissione: si propone nel mese della delibera
+  -- (07/12/2026) dalla migrazione 0063 la pratica prende la data solo da una delibera firmata in Commissione
+  delete from public.a_delibera_cptc where pratica_id = pid;
+  insert into public.a_delibera_cptc (pratica_id, esito, data_delibera) values (pid, 'rilascio', current_date);
+  update public.a_delibera_cptc set firmata = true where pratica_id = pid;
   update public.a_pratica set data_delibera = current_date where id = pid;
   r := public.s_prestazioni_calcola(tec, extract(year from current_date)::int, extract(month from current_date)::int);
   assert exists (select 1 from jsonb_array_elements(r) e where e->>'sorgente' = 'asseverazione' and e->>'numero_protocollo' = num

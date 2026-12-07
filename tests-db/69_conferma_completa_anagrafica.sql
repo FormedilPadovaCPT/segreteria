@@ -5,6 +5,8 @@
 -- Da eseguire dopo supabase/sql/2026_12_07_iscr_conferma_completa_anagrafica.sql, con
 -- request.jwt.claims di un utente di segreteria, in transazione annullata.
 begin;
+select set_config('request.jwt.claims', json_build_object('email','cptpd@did.formedilpadova.it','role','authenticated',
+  'sub',(select id::text from auth.users where email='cptpd@did.formedilpadova.it'))::text, true);
 do $$
 declare v_c bigint; v_i bigint; a uuid; b uuid; c uuid; res jsonb; pa public.persone; pc public.persone;
 begin

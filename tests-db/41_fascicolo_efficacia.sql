@@ -49,11 +49,12 @@ begin
   update public.s_corsi set tipologia_id = t.id where id = v_corso;
 
   /* lotto 7: i promemoria nascono dai corsi dell''Accordo svolti, una riga per impresa */
-  n := public.efficacia_genera();
+  /* (07/12/2026) dal 05/12 efficacia_genera la lancia solo il giro mensile, non l'utente: qui come proprietario */
+  reset role; n := public.efficacia_genera(); set local role authenticated;
   assert n >= 1, 'almeno il promemoria di prova: ' || n;
   select * into e from public.s_corsi_efficacia where corso_id = v_corso;
   assert e.id is not null and e.impresa_txt = 'Impresa Uno' and e.partecipanti = 1 and e.da_mandare_dal = date '2027-04-05' and e.entro = date '2027-10-05', 'promemoria a 6 e 12 mesi: ' || to_jsonb(e)::text;
-  n := public.efficacia_genera();
+  reset role; n := public.efficacia_genera(); set local role authenticated;
   select count(*) into n from public.s_corsi_efficacia where corso_id = v_corso;
   assert n = 1, 'rigenerare non raddoppia';
   e := public.efficacia_segna(e.id, 'preparata', null);
