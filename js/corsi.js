@@ -43,6 +43,7 @@ import { datiMancantiAttestato, riassuntoMancanti } from './corsi-anagrafica.js'
    stanno a parte: corsi-attestati.js (26/09/2026) */
 /* promemoria delle lezioni e materiali da condividere (28/09/2026) */
 import { datiProm, sezioneProm, sezioneMateriali, collegaProm, GIORNI_PREDEFINITI } from './corsi-promemoria.js';
+import { scaricaExcelIscritti } from './corsi-excel.js';
 import { chiediDatiAttestato, generaAttestati, ristampaAttestato, inviaAttestatoSingolo, inviaAttestati, revocaAttestato } from './corsi-attestati.js';
 
 /* (18/11/2026, avviso CodeQL) il testo senza tag: si toglie finché ce n'è, poi i < > rimasti */
@@ -473,6 +474,12 @@ export async function apriCorso(id, scheda) {
   const daAttestare = (i) => (c.rilascio_attestato !== false) && !i.attestato_numero;
   const incompleti = (iscritti || []).filter((i) => daAttestare(i) && esitoDati[i.id].mancanti.length);
   const daCopiare = (iscritti || []).filter((i) => daAttestare(i) && esitoDati[i.id].recuperabili.length);
+  /* (07/12/2026, chiesto dall'utente sul convegno ITL) anche quando il corso
+     NON rilascia attestati il controllo si vede, in grigio: la decisione di
+     dare l'attestato arriva spesso dopo le iscrizioni, e i dati si chiedono
+     meglio mentre si conferma che a convegno finito */
+  const senzaRilascio = c.rilascio_attestato === false;
+  const mancherebbero = senzaRilascio ? (iscritti || []).filter((i) => !i.attestato_numero && esitoDati[i.id].mancanti.length) : [];
 
   const quest = await datiQuest(c);
   const test = await datiTest(c);
@@ -506,8 +513,11 @@ export async function apriCorso(id, scheda) {
     /* ⚠️ in rosso quello che manca per l'attestato: senza, il certificato
        esce con «—» al posto del dato, e se ne accorge chi lo riceve */
     const e = (daAttestare(i) && esitoDati[i.id]) || { mancanti: [], daCompletare: [], recuperabili: [] };
+    const eGrigio = senzaRilascio && !i.attestato_numero ? esitoDati[i.id] : null;
     const avviso = e.mancanti.length
       ? `<br><span class="dt-cella dt-scaduto" style="padding:1px 6px" title="Senza questi dati l&rsquo;attestato esce incompleto">⚠ manca: ${esc(riassuntoMancanti(e))}</span>`
+      : eGrigio?.mancanti.length
+        ? `<br><span class="dt-cella dt-senzadata" style="padding:1px 6px" title="Il corso non rilascia attestati: se si decidesse di rilasciarli, questi dati mancherebbero">per l&rsquo;attestato mancherebbe: ${esc(riassuntoMancanti(eGrigio))}</span>`
       : e.recuperabili.length
         ? `<br><span class="dt-cella dt-senzadata" style="padding:1px 6px" title="Il dato c&rsquo;è in anagrafica ma non su questa riga: si copia, non si chiede">${esc(e.recuperabili.map((x) => x.etichetta.toLowerCase()).join(', '))} da copiare</span>`
         : '';
@@ -617,7 +627,12 @@ export async function apriCorso(id, scheda) {
       <button class="btn btn-ghost btn-sm" id="co-addiscr">+ Iscrivi dall'anagrafica</button>
       <button class="btn btn-ghost btn-sm" id="co-tuttipresenti" title="Segna presenti tutti gli iscritti, in tutte le giornate, con gli orari previsti: poi togli la presenza a chi non c'era dalla sua scheda «presenze»">✅ Segna tutti presenti</button>
       <button class="btn btn-ghost btn-sm" id="co-calcola">🧮 Calcola frequenze dalle presenze</button>
+      <button class="btn btn-ghost btn-sm" id="co-excel-iscritti">📊 Scarica Excel iscritti</button>
     </div>
+    ${senzaRilascio && (iscritti || []).length ? `<p class="hint" style="margin:6px 0 0">Il corso non rilascia attestati («Rilascia attestati» è spento).
+      ${mancherebbero.length
+        ? `Se si decidesse di rilasciarli, a <strong>${mancherebbero.length} ${mancherebbero.length === 1 ? 'iscritto mancherebbe' : 'iscritti mancherebbero'}</strong> qualche dato: è segnato in grigio sotto il nome.`
+        : 'Se si decidesse di rilasciarli, gli iscritti hanno già tutti i dati che vanno sull&rsquo;attestato.'}</p>` : ''}
     ${daCopiare.length ? `<div class="dt-doc-riga" style="margin-top:8px"><strong>${daCopiare.length} ${daCopiare.length === 1 ? 'iscritto ha' : 'iscritti hanno'} un dato già in anagrafica</strong>
       che non è finito sulla riga del corso (tipicamente il codice fiscale). Non c'è niente da chiedere a nessuno:
       <button class="btn btn-ghost btn-sm" id="co-copia-dati" style="margin-left:6px">⤵️ Copia dall'anagrafica</button></div>` : ''}
@@ -791,6 +806,15 @@ Registro lo stesso una fattura qui?`)) return;
   });
 
   $('#co-chiedi-dati')?.addEventListener('click', () => chiediDatiAttestato(c, incompleti, esitoDati, anagDi, impDi));
+  $('#co-excel-iscritti')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true;
+    try {
+      const r = await scaricaExcelIscritti(sb, c, iscritti || []);
+      toast(`Excel scaricato: ${r.iscritti} iscritti${r.conMancanze ? `, ${r.conMancanze} con dati mancanti per l’attestato` : ', nessun dato mancante per l’attestato'}${r.coda ? ` · ${r.coda} in richieste da confermare` : ''}.`, r.conMancanze ? 'err' : 'ok');
+    } catch (e) {
+      toast('Excel non scaricato: ' + (e.message || e), 'err');
+    } finally { btn.disabled = false; }
+  });
   $('#co-verifica-aula')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     const ids = (iscritti || []).filter((i) => i.aggiunto_in_aula_il && !i.verificato_da_segreteria_il).map((i) => i.id);

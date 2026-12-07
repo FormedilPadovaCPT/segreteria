@@ -181,6 +181,7 @@ window.AIUTO_TESTI = {
   'p:invia attestati': 'Prepara le bozze con gli attestati in allegato, per impresa o per persona. Se il corso ha dei materiali, la mail ne elenca i link e la data entro cui scaricarli. Le mandi tu da Outlook.',
   'co-copia-dati': 'Copia nel corso i dati anagrafici degli iscritti già presenti.',
   'co-chiedi-dati': 'Prepara la mail per chiedere all\'impresa i dati anagrafici mancanti per gli attestati.',
+  'co-excel-iscritti': 'Scarica un Excel con persona, iscrizione e impresa di ogni iscritto, più le richieste da confermare: «MANCA» segna i dati che servono all\'attestato e non ci sono.',
   'pr-salva': 'Salva le presenze della giornata.',
   'iz-apri': 'Apre le iscrizioni all\'evento: nasce il modulo pubblico sul portale.',
   'iz-manda': 'Prepara la mail al referente con il modulo di iscrizione da far girare.',
