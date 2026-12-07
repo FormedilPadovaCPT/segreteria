@@ -473,6 +473,14 @@ async function formIstruttoria(c, r, ricarica) {
     if (error) return toast(error.message, 'err');
     toast(`Iscritti ${data.iscritti}${data.anagrafiche_nuove ? `, ${data.anagrafiche_nuove} anagrafiche nuove` : ''}${
       data.rapporti_registrati ? `, ${data.rapporti_registrati} rapporti registrati` : ''}.`, 'ok');
+    /* anagrafica completata coi dati del modulo (07/12/2026): solo i campi vuoti delle persone
+       scelte in «In anagrafica»; gli avvisi (codice fiscale diverso o di un altro) si leggono */
+    const compl = data.completamenti || [];
+    const fatti = compl.filter((x) => (x.campi || []).length)
+      .map((x) => `${x.nominativo}: ${x.campi.join(', ')}`);
+    const avvisi = compl.flatMap((x) => (x.avvisi || []).map((a) => `${x.nominativo}: ${a}`));
+    if (fatti.length) toast(`Anagrafica completata coi dati del modulo — ${fatti.join(' · ')}.`, 'ok');
+    if (avvisi.length) toast(`Da guardare in anagrafica — ${avvisi.join(' · ')}.`, 'err');
     /* registrazione in sala: con l'iscritto confermato si scrivono le firme.
        Agli altri la mail di conferma col codice la manda il DATABASE appena la
        richiesta è confermata (trigger): non dipende da questa pagina, che

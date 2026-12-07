@@ -53,3 +53,14 @@ test('sulla riga si legge com’è andata la mail di conferma', async () => {
   assert.match(statoPosta([{ iscrizione_id: 9, nominativo: 'A', conferma_mail_esito: 'senza indirizzo' }], r), /senza indirizzo/);
   assert.match(statoPosta([{ iscrizione_id: 9, nominativo: 'A' }], r), /in partenza/);
 });
+
+test('la conferma completa l’anagrafica: solo i campi vuoti, e la pagina dice che cosa ha aggiunto (07/12/2026)', () => {
+  const sql = readFileSync(new URL('../supabase/sql/2026_12_07_iscr_conferma_completa_anagrafica.sql', import.meta.url), 'utf8');
+  assert.match(sql, /v_compl := public\.iscr_completa_persona\(v_pid, p, p_id\)/, 'la conferma chiama il completamento per la persona scelta');
+  assert.match(sql, /coalesce\(nullif\(titolo, ''\)/, 'un campo già scritto non cambia');
+  assert.match(sql, /già di un''altra persona/, 'il codice fiscale di un altro non si scrive');
+  assert.match(sql, /Completata dall''iscrizione n°/, 'la provenienza resta nelle note');
+  const js = readFileSync(new URL('../js/corsi-iscrizioni.js', import.meta.url), 'utf8');
+  assert.match(js, /data\.completamenti/, 'la pagina legge i completamenti');
+  assert.match(js, /Da guardare in anagrafica/, 'gli avvisi si mostrano');
+});
