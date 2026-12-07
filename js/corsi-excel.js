@@ -191,7 +191,7 @@ export async function scaricaExcelIscritti(sb, corso, iscritti) {
     [`Foglio «Iscritti»: ${righe.length} iscritti confermati. Dati della persona dall'anagrafica, dell'iscrizione dalla riga del corso, dell'impresa dall'anagrafica imprese.`],
     [`«${MANCA}» nella cella = dato che va stampato sull'attestato e non c'è (stessa regola della scheda del corso). Iscritti con almeno un dato mancante: ${conMancanze}.`],
     [corso.rilascio_attestato === false ? 'Il corso ha «Rilascia attestati» spento: il controllo dice che cosa mancherebbe se l\'attestato si rilasciasse.' : `Tipo di attestato: ${txt(corso.tipo_attestato) || 'frequenza'}.`],
-    [`Foglio «Richieste in coda»: ${coda2.length} persone in richieste dal portale non ancora confermate, coi dati come li ha scritti chi si è iscritto.`],
+    [`Foglio «Richieste in coda»: ${coda2.length} ${coda2.length === 1 ? 'persona' : 'persone'} in richieste dal portale non ancora confermate, coi dati come li ha scritti chi si è iscritto.`],
   ];
   const wb = X.utils.book_new();
   X.utils.book_append_sheet(wb, foglio(COLONNE_ISCRITTI, righe), 'Iscritti');
