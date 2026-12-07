@@ -16,6 +16,8 @@
 //                     pubblico (s_config.telegram_canale) via bot.
 //   op: 'notizia'   → pubblica un post APPROVATO come notizia nell'app
 //                     servizi (tabella `notizie` dell'altro progetto Supabase).
+//                     Con data_pubbl futura (07/12/2026) la notizia e' PROGRAMMATA:
+//                     esce da sola quel giorno; op 'notizia_data' ne sposta la data.
 //   op: 'immagine' / 'immagine_rimuovi' → immagine di testa del post, nel
 //                     bucket pubblico social-media (11/09/2026): su Telegram
 //                     esce come foto con il testo in didascalia, nell'app come
@@ -437,8 +439,46 @@ serve(async (req) => {
       return json({ ok: true, message_id: tg.result?.message_id, chat, formattazione_tolta: formattazioneTolta })
     }
 
+    /* Pubblicazione DIFFERITA nell'app servizi (07/12/2026, chiesta dall'utente: «così possiamo
+       fare tutto e poi non rischiamo di dimenticarcene»). Il portale tiene gia' nascosta una notizia
+       con data_pubbl nel futuro e la mostra da sola quel giorno (policy «Lettura pubblica notizie in
+       vetrina», 06/11/2026), con l'avviso sui telefoni dal giro delle 7. Qui si sceglie solo la data.
+       Il giorno e' quello italiano, come nel portale. */
+    const oggiRoma = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date())
+    const dataValida = (d: unknown) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T00:00:00Z'))
+
+    if (op === 'notizia_data') {
+      /* sposta la data di una notizia programmata e non ancora uscita; con la data di oggi esce subito */
+      const nid = canali.app?.notizia_id
+      if (!nid || !canali.app?.programmata_per) return json({ error: 'questo post non ha una notizia programmata' }, 400)
+      if (canali.app.programmata_per <= oggiRoma) return json({ error: 'la notizia è già uscita il ' + canali.app.programmata_per + ': la data si cambia dall\'admin del portale' }, 409)
+      const nuova = body.data_pubbl
+      if (!dataValida(nuova)) return json({ error: 'data non valida' }, 400)
+      if (nuova < oggiRoma) return json({ error: 'la data non può essere nel passato' }, 400)
+      const KEY = Deno.env.get('NOTIZIE_SERVICE_KEY')
+      if (!KEY) return json({ error: 'secret NOTIZIE_SERVICE_KEY non impostato' }, 501)
+      const notizie = createClient(Deno.env.get('NOTIZIE_URL') || NOTIZIE_URL_DEFAULT, KEY)
+      const { data: agg, error } = await notizie.from('notizie').update({ data_pubbl: nuova })
+        .eq('id', nid).gt('data_pubbl', oggiRoma).select('id')
+      if (error) return json({ error: 'notizie: ' + error.message }, 502)
+      if (!agg || !agg.length) return json({ error: 'la notizia ' + nid + ' non è più programmata (già uscita o tolta dall\'admin del portale)' }, 409)
+      const esce = nuova === oggiRoma
+      const app = { ...canali.app, at: new Date().toISOString(), da: email }
+      if (esce) delete app.programmata_per; else app.programmata_per = nuova
+      canali.app = app
+      await admin.from('s_post').update({
+        canali_pubblicati: canali, aggiornato_da: email,
+        ...(esce ? { stato: 'pubblicato', pubblicato_il: post.pubblicato_il || new Date().toISOString() } : {}),
+      }).eq('id', id)
+      return json({ ok: true, notizia_id: nid, data_pubbl: nuova, programmata: !esce })
+    }
+
     if (op === 'notizia') {
       if (canali.app?.notizia_id && !body.di_nuovo) return json({ error: 'già pubblicato nell\'app (notizia ' + canali.app.notizia_id + ')' }, 409)
+      const dataPubbl = body.data_pubbl == null || body.data_pubbl === '' ? oggiRoma : body.data_pubbl
+      if (!dataValida(dataPubbl)) return json({ error: 'data di pubblicazione non valida' }, 400)
+      if (dataPubbl < oggiRoma) return json({ error: 'la data di pubblicazione non può essere nel passato' }, 400)
+      const programmata = dataPubbl > oggiRoma
       const KEY = Deno.env.get('NOTIZIE_SERVICE_KEY')
       if (!KEY) return json({ error: 'secret NOTIZIE_SERVICE_KEY non impostato: pubblica a mano dall\'app servizi e segna il post come pubblicato' }, 501)
       const notizie = createClient(Deno.env.get('NOTIZIE_URL') || NOTIZIE_URL_DEFAULT, KEY)
@@ -448,7 +488,7 @@ serve(async (req) => {
       const categoria = ['notizie', ({ cantiere: 'cantieri', normativa: 'normativa', servizi: 'informazione', formazione: 'formazione', rassegna: 'informazione', avviso: 'avvisi' } as Record<string, string>)[post.pilastro] || 'informazione']
       const { data: n, error } = await notizie.from('notizie').insert({
         titolo, corpo: postInHtmlNotizia(testo), categoria, priorita: post.pilastro === 'avviso' ? 'urgente' : 'normale',
-        autore: 'Area Sicurezza e Salute', data_pubbl: new Date().toISOString().slice(0, 10),
+        autore: 'Area Sicurezza e Salute', data_pubbl: dataPubbl,
         link_esterno: post.fonte_url || null, immagine_url: post.immagine_url || null, pubblicata: true,
         /* 18/09/2026: le altre immagini fanno il carosello nella pagina Notizie, e il
            video di YouTube ci esce con copertina e tasto play (parte solo al tocco). */
@@ -461,12 +501,14 @@ serve(async (req) => {
         evidenza_fino_al: post.evidenza_fino_al || null,
       }).select('id').single()
       if (error) return json({ error: 'notizie: ' + error.message }, 502)
-      canali.app = { notizia_id: n.id, at: new Date().toISOString(), da: email }
+      canali.app = { notizia_id: n.id, at: new Date().toISOString(), da: email, ...(programmata ? { programmata_per: dataPubbl } : {}) }
+      /* programmata: il post NON diventa «pubblicato» (Telegram e il promemoria in calendario
+         restano da fare); lo diventa quando esce su Telegram o quando la data si sposta a oggi */
       await admin.from('s_post').update({
-        canali_pubblicati: canali, stato: 'pubblicato', pubblicato_il: post.pubblicato_il || new Date().toISOString(),
-        testo_app: testo, aggiornato_da: email,
+        canali_pubblicati: canali, testo_app: testo, aggiornato_da: email,
+        ...(programmata ? {} : { stato: 'pubblicato', pubblicato_il: post.pubblicato_il || new Date().toISOString() }),
       }).eq('id', id)
-      return json({ ok: true, notizia_id: n.id })
+      return json({ ok: true, notizia_id: n.id, data_pubbl: dataPubbl, programmata })
     }
 
     return json({ error: 'op sconosciuta: ' + op }, 400)

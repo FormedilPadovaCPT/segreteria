@@ -38,6 +38,7 @@ import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, chiudiD
 import { scaricaEml } from './eml.js';
 import { elencoKit, percorsoKit, motivoRifiuto, mimeDaNome, pesoLeggibile, righeAllegati, togliDoppi, KIT_AVVISO_TOTALE } from './kit-agenzia.js';
 import { htmlGrafica, collegaGrafica } from './post-grafica.js';
+import { dataNotiziaProposta, statoNotizia, domandaNotizia } from './notizia-programmata.js';
 import { postInTelegramHtml, postInHtmlNotizia, postInTestoSemplice, postPerIncollaTelegram, lunghezzaVisibile, SEGNI_AMMESSI } from './post-formato.js';
 
 let post = [];
@@ -298,7 +299,10 @@ export async function render() {
 
   const righe = visibili.map((p) => {
     const c = canaliDi(p);
-    const spunte = CANALI.map(([k, l]) => c[k] ? `<span title="${esc(l)} · ${esc((c[k].at || '').slice(0, 10))}">✓ ${esc(l.split(' ')[0])}</span>` : '').filter(Boolean).join(' ');
+    const spunte = CANALI.map(([k, l]) => !c[k] ? ''
+      : k === 'app' && statoNotizia(c.app, oggiIso()) === 'programmata'
+        ? `<span title="${esc(l)}: programmata, esce da sola il ${esc(dataIt(c.app.programmata_per))}">◷ ${esc(l.split(' ')[0])} ${esc(dataIt(c.app.programmata_per).slice(0, 5))}</span>`
+        : `<span title="${esc(l)} · ${esc((c[k].at || '').slice(0, 10))}">✓ ${esc(l.split(' ')[0])}</span>`).filter(Boolean).join(' ');
     return `<tr data-id="${p.id}">
       <td>${pillPilastro(p.pilastro)}</td>
       <td><strong>${esc(p.titolo)}</strong>${p.gancio ? `<br><span class="hint">${esc(p.gancio.slice(0, 120))}</span>` : ''}${(() => {
@@ -578,9 +582,27 @@ export async function apriPratica(id) {
     <strong>Pubblica</strong>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
       <button class="btn btn-primary" id="pd-tg" ${c.telegram ? 'disabled title="già pubblicato su Telegram"' : ''}>📋 Pubblica su Telegram</button>
-      <button class="btn btn-primary" id="pd-notizia" ${c.app ? 'disabled title="già pubblicato nell\'app"' : ''}>🔔 Pubblica nell'app servizi</button>
       <button class="btn btn-ghost" id="pd-kit">✉️ Kit per l'agenzia (.eml)</button>
     </div>
+    ${(() => {
+      /* app servizi: subito o in un giorno scelto (07/12/2026) */
+      const oggi = oggiIso();
+      const st = statoNotizia(c.app, oggi);
+      if (st === 'programmata') return `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;background:#fff6ef;border-left:3px solid #e7500f;padding:7px 10px">
+      <span>◷ <b>Notizia programmata nell'app servizi</b>: resta nascosta e compare da sola il <b>${esc(dataIt(c.app.programmata_per))}</b>.</span>
+      <input type="date" id="pd-notizia-data" min="${oggi}" value="${esc(c.app.programmata_per)}" style="width:auto">
+      <button class="btn btn-ghost btn-sm" id="pd-notizia-sposta">◷ Sposta la data</button>
+    </div>`;
+      if (st === 'uscita') return `<p class="hint" style="margin-top:8px">🔔 Nell'app servizi è già uscita${c.app.at ? ` (${esc(dataIt(String(c.app.at).slice(0, 10)))})` : ''}.</p>`;
+      return `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
+      <div class="field" style="margin:0"><label>Nell'app servizi dal</label>
+        <input type="date" id="pd-notizia-data" min="${oggi}" value="${esc(dataNotiziaProposta(p.data_programmata, oggi))}" style="width:auto"></div>
+      <button class="btn btn-primary" id="pd-notizia">🔔 Pubblica nell'app servizi</button>
+      <span class="hint">Con una data futura la notizia resta nascosta e compare da sola quel giorno.</span>
+    </div>`;
+    })()}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
       ${CANALI.map(([k, l]) => `<button class="btn btn-ghost btn-sm" data-segna="${k}" ${c[k] ? 'disabled' : ''}>${c[k] ? '✓' : '☐'} segna uscito su ${esc(l)} (a mano)</button>`).join('')}
     </div>
@@ -874,14 +896,32 @@ export async function apriPratica(id) {
     await render(); apriPratica(id);
   });
   $('#pd-notizia')?.addEventListener('click', async (ev) => {
-    if (!confirm('Pubblico ADESSO la notizia nell\'app servizi?')) return;
+    const oggi = oggiIso();
+    const quando = $('#pd-notizia-data')?.value || oggi;
+    if (quando < oggi) return toast('La data non può essere nel passato.', 'err');
+    if (!confirm(domandaNotizia(quando, oggi, dataIt))) return;
     const btn = ev.currentTarget;
-    attendi(btn, true, 'Pubblico…');
+    attendi(btn, true, quando > oggi ? 'Programmo…' : 'Pubblico…');
     await salva({}, 'Testo salvato.');
-    const { data, error } = await sb.functions.invoke('redazione-social', { body: { op: 'notizia', id } });
+    const { data, error } = await sb.functions.invoke('redazione-social', { body: { op: 'notizia', id, data_pubbl: quando } });
     attendi(btn, false);
     if (error || data?.error) return toast('App servizi: ' + await messaggioErrore(error, data), 'err');
-    toast('Pubblicato nell\'app servizi.', 'ok');
+    toast(data.programmata
+      ? `Notizia programmata: compare da sola nell'app servizi il ${dataIt(data.data_pubbl)}. Telegram resta da pubblicare.`
+      : 'Pubblicato nell\'app servizi.', 'ok');
+    await render(); apriPratica(id);
+  });
+  $('#pd-notizia-sposta')?.addEventListener('click', async (ev) => {
+    const oggi = oggiIso();
+    const quando = $('#pd-notizia-data')?.value;
+    if (!quando || quando < oggi) return toast('Scegli una data da oggi in poi.', 'err');
+    if (!confirm(quando === oggi ? 'La notizia esce ADESSO nell\'app servizi. Va bene?' : `Sposto l'uscita della notizia al ${dataIt(quando)}?`)) return;
+    const btn = ev.currentTarget;
+    attendi(btn, true, 'Sposto…');
+    const { data, error } = await sb.functions.invoke('redazione-social', { body: { op: 'notizia_data', id, data_pubbl: quando } });
+    attendi(btn, false);
+    if (error || data?.error) return toast('App servizi: ' + await messaggioErrore(error, data), 'err');
+    toast(data.programmata ? `Uscita spostata al ${dataIt(data.data_pubbl)}.` : 'La notizia è uscita adesso nell\'app servizi.', 'ok');
     await render(); apriPratica(id);
   });
   $('#pd-kit')?.addEventListener('click', async (ev) => {
