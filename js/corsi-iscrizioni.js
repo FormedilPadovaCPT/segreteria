@@ -21,6 +21,7 @@
 import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer } from './core.js';
 import { scaricaEml } from './eml.js';
 import { scaricaPdf, pdfFoglioSala } from './corsi-doc.js';
+import { cfValido, nascitaCoerente } from './corsi-anagrafica.js';
 
 const SEMAFORO = {
   verde: ['🟢', 'persona nuova'],
@@ -367,6 +368,14 @@ async function formIstruttoria(c, r, ricarica) {
 
     /* dove la persona risulta a noi ADESSO: se è un'altra impresa, il
        passaggio va visto, non eseguito di nascosto */
+    /* (09/12/2026, dal convegno ITL) chi non è in anagrafica e ha un codice
+       fiscale valido: la scheda si propone di crearla, invece di lasciarla
+       su «non è in anagrafica», che iscrive la persona senza scheda e senza
+       data e luogo di nascita. La data scritta nel modulo si confronta col
+       codice fiscale (solo se scritta da chi compila: `dal_cf` vuol dire
+       che l'ha ricavata il database, e allora coincide per forza). */
+    const creaProposta = !(p.candidati || []).length && cfValido(d.cf);
+    const nascitaStorta = nascitaCoerente(d.cf, d.nato_il) === false;
     const scelto = (p.candidati || [])[0];
     const rapporti = (scelto?.rapporti || []).filter((x) => x.in_corso);
     const altrove = rapporti.filter((x) => x.impresa_id !== (imp.candidati || [])[0]?.impresa_id);
@@ -406,9 +415,13 @@ async function formIstruttoria(c, r, ricarica) {
         <select data-iz-pid="${p.i}">
           ${(p.candidati || []).map((k) => `<option value="${esc(k.persona_id)}"
             >${esc(k.nominativo)}${k.cf ? ' · ' + esc(k.cf) : ''} (trovata per ${esc(k.come)})</option>`).join('')}
-          <option value="">${p.candidati?.length ? '— nessuna di queste' : '— non è in anagrafica'}</option>
-          <option value="__nuova">➕ crea l'anagrafica con questi dati</option>
-        </select></div>
+          <option value="" ${creaProposta ? '' : 'selected'}>${p.candidati?.length ? '— nessuna di queste' : '— non è in anagrafica'}</option>
+          <option value="__nuova" ${creaProposta ? 'selected' : ''}>➕ crea l'anagrafica con questi dati</option>
+        </select>
+        ${creaProposta ? `<p class="hint" style="margin:4px 0 0">Non è in anagrafica: confermando nasce la sua scheda,
+          con data e luogo di nascita ricavati dal codice fiscale e il rapporto con la sua impresa.</p>` : ''}
+        ${nascitaStorta ? `<p class="hint" style="margin:4px 0 0;color:var(--rosso)">⚠️ La data di nascita scritta nel modulo
+          (${esc(dataIt(d.nato_il))}) non coincide col codice fiscale: uno dei due è sbagliato, va chiesto prima dell'attestato.</p>` : ''}</div>
 
       <div class="field" style="margin:0"><label>La sua impresa
         <span class="hint">${imp.ereditata ? '(non indicata: vale quella di chi ha compilato)' : ''}</span></label>

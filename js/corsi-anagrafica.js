@@ -98,6 +98,46 @@ export function datiMancantiAttestato(iscritto = {}, persona = null, corso = nul
   return { mancanti, daCompletare, recuperabili, senzaAnagrafica: !persona && !iscritto.persona_id };
 }
 
+/* ── IL CODICE FISCALE DICE QUANDO È NATA LA PERSONA (09/12/2026) ──
+   Dal convegno ITL: un iscritto confermato senza scheda in anagrafica
+   segnava «manca data e luogo di nascita» anche col codice fiscale in
+   mano. Il luogo lo ricava il database (cf_decode, trigger
+   persone_cf_fill) quando la scheda nasce; qui serve solo la data, per
+   proporre «➕ crea l'anagrafica» e per accorgersi quando la data scritta
+   nel modulo non coincide col codice fiscale.
+   ⚠️ L'anno nel codice fiscale ha due cifre: il confronto si fa su
+   giorno, mese e ultime due cifre dell'anno, mai sul secolo indovinato.
+   Le lettere dell'omocodia (LMNPQRSTUV al posto delle cifre) si
+   riportano a cifre prima di leggere. */
+const OMOCODIA = { L: '0', M: '1', N: '2', P: '3', Q: '4', R: '5', S: '6', T: '7', U: '8', V: '9' };
+const MESI_CF = 'ABCDEHLMPRST';
+
+export function cfValido(cf) {
+  const s = String(cf || '').replace(/\s/g, '').toUpperCase();
+  return /^[A-Z]{6}[0-9LMNPQRSTUV]{2}[ABCDEHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(s);
+}
+
+export function nascitaDaCf(cf) {
+  if (!cfValido(cf)) return null;
+  const s = String(cf).replace(/\s/g, '').toUpperCase();
+  const cifre = (t) => t.split('').map((ch) => OMOCODIA[ch] ?? ch).join('');
+  const aa = cifre(s.slice(6, 8));
+  const mese = MESI_CF.indexOf(s[8]) + 1;
+  let giorno = Number(cifre(s.slice(9, 11)));
+  const sesso = giorno > 40 ? 'F' : 'M';
+  if (giorno > 40) giorno -= 40;
+  if (giorno < 1 || giorno > 31) return null;
+  return { aa, mese, giorno, sesso };
+}
+
+/* true = coincide, false = non coincide, null = non si può dire */
+export function nascitaCoerente(cf, natoIl) {
+  const d = nascitaDaCf(cf);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(natoIl || ''));
+  if (!d || !m) return null;
+  return m[1].slice(2) === d.aa && Number(m[2]) === d.mese && Number(m[3]) === d.giorno;
+}
+
 /* riassunto da mettere nella riga della tabella */
 export function riassuntoMancanti(esito) {
   if (!esito.mancanti.length) return '';

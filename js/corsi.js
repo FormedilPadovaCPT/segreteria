@@ -38,7 +38,7 @@ import { datiFascicolo, sezioneFascicoloDrive, collegaFascicoloDrive } from './c
 /* le regole che decidono un compenso stanno a parte, per essere provabili */
 import { forfait, calcolaCorrispettivo, proponiTariffa, variazioneNote } from './corsi-compensi.js';
 import { orarioGiornata } from './corsi-orari.js';
-import { datiMancantiAttestato, riassuntoMancanti } from './corsi-anagrafica.js';
+import { datiMancantiAttestato, riassuntoMancanti, cfValido } from './corsi-anagrafica.js';
 /* gli attestati (generazione, ristampa, invio, revoca, verifica pubblica)
    stanno a parte: corsi-attestati.js (26/09/2026) */
 /* promemoria delle lezioni e materiali da condividere (28/09/2026) */
@@ -514,7 +514,17 @@ export async function apriCorso(id, scheda) {
        esce con «—» al posto del dato, e se ne accorge chi lo riceve */
     const e = (daAttestare(i) && esitoDati[i.id]) || { mancanti: [], daCompletare: [], recuperabili: [] };
     const eGrigio = senzaRilascio && !i.attestato_numero ? esitoDati[i.id] : null;
-    const avviso = e.mancanti.length
+    /* (09/12/2026, dal convegno ITL) senza scheda in anagrafica il controllo
+       non sa niente della nascita, e «manca data e luogo di nascita» manda a
+       chiedere un dato che il codice fiscale contiene già: si dice com'è
+       (non è in anagrafica) e si offre di crearla. */
+    const senzaScheda = !i.persona_id && !i.attestato_numero && (i.iscrizione_id || cfValido(i.cf));
+    const avviso = senzaScheda
+      ? `<br><span class="dt-cella dt-scaduto" style="padding:1px 6px" title="${cfValido(i.cf)
+          ? 'Creando la scheda, data e luogo di nascita si ricavano dal codice fiscale'
+          : 'Senza scheda in anagrafica data e luogo di nascita non si conoscono'}">non è in anagrafica</span>
+         <a href="#" data-crea-anag="${i.id}" title="Crea la sua scheda coi dati del modulo d’iscrizione (o aggancia quella che ha lo stesso codice fiscale), col rapporto con l’impresa">➕ crea l’anagrafica</a>`
+      : e.mancanti.length
       ? `<br><span class="dt-cella dt-scaduto" style="padding:1px 6px" title="Senza questi dati l&rsquo;attestato esce incompleto">⚠ manca: ${esc(riassuntoMancanti(e))}</span>`
       : eGrigio?.mancanti.length
         ? `<br><span class="dt-cella dt-senzadata" style="padding:1px 6px" title="Il corso non rilascia attestati: se si decidesse di rilasciarli, questi dati mancherebbero">per l&rsquo;attestato mancherebbe: ${esc(riassuntoMancanti(eGrigio))}</span>`
@@ -830,6 +840,18 @@ Registro lo stesso una fattura qui?`)) return;
   $('#drawer-body').querySelectorAll('[data-mod-iscr]').forEach((a) => a.addEventListener('click', (e) => {
     e.preventDefault();
     formIscritto(c, (iscritti || []).find((x) => x.id === Number(a.dataset.modIscr)));
+  }));
+  /* (09/12/2026) la scheda in anagrafica di un iscritto che non ce l'ha: dal modulo
+     dell'iscrizione, o agganciando quella che ha lo stesso codice fiscale */
+  $('#drawer-body').querySelectorAll('[data-crea-anag]').forEach((a) => a.addEventListener('click', async (e) => {
+    e.preventDefault();
+    const { data, error } = await sb.rpc('corso_iscritto_crea_anagrafica', { p_iscritto: Number(a.dataset.creaAnag) });
+    if (error) return toast(error.message, 'err');
+    toast(data?.esito === 'creata'
+      ? `Scheda creata in anagrafica${data.rapporto ? ', col rapporto con l’impresa' : ''}: data e luogo di nascita dal codice fiscale.`
+      : data?.esito === 'agganciata' ? 'In anagrafica c’era già una scheda con questo codice fiscale: agganciata.'
+        : 'L’iscritto era già agganciato a una scheda.', 'ok');
+    apriCorso(c.id);
   }));
   $('#drawer-body').querySelectorAll('[data-del-iscr]').forEach((a) => a.addEventListener('click', async (e) => {
     e.preventDefault();

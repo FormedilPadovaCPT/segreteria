@@ -180,3 +180,31 @@ test('alla persona si d\u00e0 del lei e non le si elencano i nomi: \u00e8 il suo
   assert.match(t, /in allegato il suo attestato/);
   assert.ok(!/^- /m.test(t), 'alla persona non serve un elenco di un nome solo');
 });
+
+// (09/12/2026) la data di nascita letta dal codice fiscale — codici di esempio, inventati
+import { cfValido, nascitaDaCf, nascitaCoerente } from '../js/corsi-anagrafica.js';
+
+test('codice fiscale: forma valida, omocodia compresa', () => {
+  assert.equal(cfValido('RSSMRA80A01H501U'), true);
+  assert.equal(cfValido('rssmra80a01h501u'), true);
+  assert.equal(cfValido('RSSMRA8LA01H501U'), true);      // omocodia: L = 0
+  assert.equal(cfValido('RSSMRA80Z01H501U'), false);     // Z non è un mese
+  assert.equal(cfValido('RSSMRA80A01'), false);
+  assert.equal(cfValido(''), false);
+});
+
+test('codice fiscale: giorno, mese, anno a due cifre e sesso', () => {
+  assert.deepEqual(nascitaDaCf('RSSMRA80A01H501U'), { aa: '80', mese: 1, giorno: 1, sesso: 'M' });
+  assert.deepEqual(nascitaDaCf('RSSMRA85T41H501Z'), { aa: '85', mese: 12, giorno: 1, sesso: 'F' });
+  assert.deepEqual(nascitaDaCf('RSSMRA8LA0MH501U'), { aa: '80', mese: 1, giorno: 1, sesso: 'M' });
+  assert.equal(nascitaDaCf('RSSMRA80A72H501U'), null);   // 72 - 40 = 32: giorno impossibile
+});
+
+test('data del modulo confrontata col codice fiscale, senza indovinare il secolo', () => {
+  assert.equal(nascitaCoerente('RSSMRA80A01H501U', '1980-01-01'), true);
+  assert.equal(nascitaCoerente('RSSMRA80A01H501U', '1980-01-02'), false);
+  assert.equal(nascitaCoerente('RSSMRA07A03H501U', '2007-01-03'), true);
+  assert.equal(nascitaCoerente('RSSMRA07A03H501U', '1907-01-03'), true);   // il secolo non si legge
+  assert.equal(nascitaCoerente('RSSMRA80A01H501U', ''), null);
+  assert.equal(nascitaCoerente('', '1980-01-01'), null);
+});
