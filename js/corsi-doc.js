@@ -380,7 +380,7 @@ export async function pdfRegistro(corso, giornate, interventi, iscritti, conf, q
   const tipoTxt = tipologia(corso);
   const fine = corso.data_fine || corso.data_inizio;
   const dateTxt = corso.data_inizio === fine ? (dataIt(corso.data_inizio) || '—') : `${dataIt(corso.data_inizio) || '—'} – ${dataIt(fine) || '—'}`;
-  const partecipanti = ordinaPerAzienda(iscritti.filter((i) => !['annullato', 'sostituito'].includes(i.esito)));
+  const partecipanti = ordinaPerNome(iscritti.filter((i) => !['annullato', 'sostituito'].includes(i.esito)));
   const docentiDi = (g) => interventi.filter((x) => x.giornata_id === g.id && QUALITA_DOCENTE.includes(x.qualita));
   const docentiUnici = [...new Map(interventi.filter((x) => QUALITA_DOCENTE.includes(x.qualita)).map((x) => [nome(x.nominativo), x])).values()];
   /* ⚠️ La qualità si STAMPA, non si dà per scontata (22/09/2026, segnalato
@@ -495,12 +495,29 @@ export async function pdfRegistro(corso, giornate, interventi, iscritti, conf, q
     return yt - 38;
   };
   /* ⚠️ Le colonne sono quelle dell'Allegato 2 dell'Ufficio Corsi (14/10/2026,
-     chiesto dall'utente): N°, azienda, cognome e nome, ora e firma di entrata,
-     ora e firma di uscita. Il CODICE FISCALE NON sta sul registro, che gira in
-     aula di mano in mano: sta nell'Allegato 1 (pdfAnagrafichePartecipanti). */
-  const cols = [0.045, 0.2, 0.255, 0.085, 0.165, 0.085, 0.165].map((p) => p * Wc);
+     chiesto dall'utente): N°, allievo, ora e firma di entrata, ora e firma di
+     uscita. Il CODICE FISCALE NON sta sul registro, che gira in aula di mano in
+     mano: sta nell'Allegato 1 (pdfAnagrafichePartecipanti).
+     Dal 09/12/2026 (chiesto dall'utente) l'azienda non ha più una colonna sua,
+     dove veniva tagliata: sta sotto COGNOME E NOME, in maiuscolo, scritta
+     piccola, in corsivo e più chiara, su tutta la larghezza della colonna; e
+     l'elenco va in ordine di cognome e nome. */
+  const cols = [0.045, 0.455, 0.085, 0.165, 0.085, 0.165].map((p) => p * Wc);
   const xs = cols.map((_, i) => X0 + cols.slice(0, i).reduce((s, w) => s + w, 0));
-  const INTESTA = [['N°'], ['Azienda'], ['Cognome e nome', "dell'allievo"], ['Ora', 'entrata'], ['Firma entrata'], ['Ora', 'uscita'], ['Firma uscita']];
+  const INTESTA = [['N°'], ['Cognome e nome', "dell'allievo e azienda"], ['Ora', 'entrata'], ['Firma entrata'], ['Ora', 'uscita'], ['Firma uscita']];
+  /* l'azienda sotto il nome: si rimpicciolisce un poco prima di tagliarla */
+  const aziendaSotto = (s, largo) => {
+    let c = 6.5;
+    while (c > 5.4 && F.i.widthOfTextAtSize(testoPdf(s), c) > largo) c -= 0.2;
+    return { c, s: cut(F.i, c, s, largo) };
+  };
+  /* ⚠️ La chiusura della giornata (note, presenti, ore, totale progressivo e
+     visto del responsabile) NON va da sola su una pagina (09/12/2026, chiesto
+     dall'utente: con 23 iscritti finiva sola in coda). Due misure: se tutto
+     sta in una pagina stringendo le righe fino a RIGA_MIN, si stringono; e se
+     l'elenco continua comunque su un'altra pagina, le ultime CODA righe
+     passano con la chiusura. */
+  const CHIUSURA = 122, RIGA_MIN = 18, CODA = 3;
   const intesta = (yy) => {
     pg.drawRectangle({ x: X0, y: yy - 24, width: Wc, height: 24, color: C.grigio });
     INTESTA.forEach((tt, i) => {
@@ -546,9 +563,15 @@ export async function pdfRegistro(corso, giornate, interventi, iscritti, conf, q
        la sua entrata e la sua uscita) */
     const turni = turniDi(g);
     const blocchi = turni.length > 1 ? turni : [null];
+    const altezza = (r) => blocchi.reduce((s, _, b) => s + (b ? 10 : 0) + 8 + 24 + partecipanti.length * r, 0);
+    let riga = RIGA;
+    if (partecipanti.length && y - altezza(RIGA) - CHIUSURA < FONDO) {
+      const r = Math.floor(((y - CHIUSURA - FONDO - altezza(0)) / (blocchi.length * partecipanti.length)) * 10) / 10;
+      if (r >= RIGA_MIN) riga = r;
+    }
     blocchi.forEach((turno, b) => {
       if (turno) {
-        if (y - 22 - 2 * RIGA < FONDO) { pg = k.pagina(); y = testata(g, true); }
+        if (y - 22 - 2 * riga < FONDO) { pg = k.pagina(); y = testata(g, true); }
         if (b) y -= 10;
         T(pg, `ELENCO ALLIEVI  ·  ${b ? 'SECONDO' : 'PRIMO'} TURNO  ${fascia(turno[0], turno[1])}`, X0, y, 7, F.b, C.arancio, { sp: 1.2 });
         y -= 8;
@@ -557,17 +580,26 @@ export async function pdfRegistro(corso, giornate, interventi, iscritti, conf, q
         y -= 8;
       }
       y = intesta(y);
+      const ultimo = b === blocchi.length - 1;
       partecipanti.forEach((p, n) => {
-        if (y - RIGA < FONDO) { pg = k.pagina(); y = testata(g, true) - 6; y = intesta(y); }
-        if (n % 2) pg.drawRectangle({ x: X0, y: y - RIGA, width: Wc, height: RIGA, color: C.zebra });
-        linea(pg, X0, y - RIGA, X1, y - RIGA, C.linea, 0.5);
-        [3, 4, 5, 6].forEach((i) => linea(pg, xs[i], y, xs[i], y - RIGA, C.linea, 0.5));
-        T(pg, String(n + 1), xs[0] + cols[0] / 2, y - 13.5, 7.5, F.r, C.tenue, { al: 'c' });
-        T(pg, cut(F.r, 7.3, p.impresa_txt || '', cols[1] - 8), xs[1] + 4, y - 13.5, 7.3, F.r, C.grigio);
-        T(pg, cut(F.b, 8, p.nominativo, cols[2] - 8), xs[2] + 4, y - 13.5, 8, F.b, C.grigio);
+        const restanti = partecipanti.length - n;
+        const coda = ultimo && n > 0 && restanti === Math.min(CODA, partecipanti.length)
+          && y - restanti * riga >= FONDO && y - restanti * riga - CHIUSURA < FONDO;
+        if (y - riga < FONDO || coda) { pg = k.pagina(); y = testata(g, true) - 6; y = intesta(y); }
+        if (n % 2) pg.drawRectangle({ x: X0, y: y - riga, width: Wc, height: riga, color: C.zebra });
+        linea(pg, X0, y - riga, X1, y - riga, C.linea, 0.5);
+        [2, 3, 4, 5].forEach((i) => linea(pg, xs[i], y, xs[i], y - riga, C.linea, 0.5));
+        const azienda = String(p.impresa_txt || '').trim();
+        const yNome = azienda ? y - riga * 0.46 : y - riga / 2 - 2.8;
+        T(pg, String(n + 1), xs[0] + cols[0] / 2, yNome, 7.5, F.r, C.tenue, { al: 'c' });
+        T(pg, cut(F.b, 8, String(p.nominativo || '').toLocaleUpperCase('it'), cols[1] - 8), xs[1] + 4, yNome, 8, F.b, C.grigio);
+        if (azienda) {
+          const a = aziendaSotto(azienda, cols[1] - 8);
+          T(pg, a.s, xs[1] + 4, y - riga * 0.82, a.c, F.i, C.tenue);
+        }
         /* né codice fiscale né codice personale (14/10/2026): il CF sta
            nell'Allegato 1, il codice personale sul biglietto */
-        y -= RIGA;
+        y -= riga;
       });
     });
 
@@ -610,8 +642,14 @@ export async function pdfRegistro(corso, giornate, interventi, iscritti, conf, q
   return salva(doc);
 }
 
+/* il registro presenze in ordine di cognome e nome (09/12/2026, chiesto
+   dall'utente): l'azienda sta sotto il nome, non apre più la riga */
+function ordinaPerNome(lista) {
+  return [...lista].sort((a, b) => nome(a.nominativo).localeCompare(nome(b.nominativo), 'it', { numeric: true }));
+}
+
 /* in ordine di azienda, poi di cognome e nome: l'elenco degli allievi del
-   modello dell'Ufficio Corsi (14/10/2026) */
+   modello dell'Ufficio Corsi (14/10/2026), che resta nell'analisi aula */
 function ordinaPerAzienda(lista) {
   const az = (p) => nome(p.impresa_txt || '').toLocaleUpperCase('it') || '\uffff';
   return [...lista].sort((a, b) => az(a).localeCompare(az(b), 'it', { numeric: true })
