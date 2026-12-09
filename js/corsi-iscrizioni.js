@@ -373,7 +373,11 @@ async function formIstruttoria(c, r, ricarica) {
        su «non è in anagrafica», che iscrive la persona senza scheda e senza
        data e luogo di nascita. La data scritta nel modulo si confronta col
        codice fiscale (solo se scritta da chi compila: `dal_cf` vuol dire
-       che l'ha ricavata il database, e allora coincide per forza). */
+       che l'ha ricavata il database, e allora coincide per forza).
+       ⚠️ Con una persona trovata, la tendina parte su QUELLA (la prima, la più
+       forte: codice fiscale prima del nome). Fino al 09/12 alle 13 «— nessuna
+       di queste» aveva `selected` anche con candidati, e vinceva: Tolomio e
+       Balladore sono stati confermati senza scheda pur essendo in anagrafica. */
     const creaProposta = !(p.candidati || []).length && cfValido(d.cf);
     const nascitaStorta = nascitaCoerente(d.cf, d.nato_il) === false;
     const scelto = (p.candidati || [])[0];
@@ -413,9 +417,9 @@ async function formIstruttoria(c, r, ricarica) {
 
       <div class="field" style="margin:0 0 6px"><label>In anagrafica</label>
         <select data-iz-pid="${p.i}">
-          ${(p.candidati || []).map((k) => `<option value="${esc(k.persona_id)}"
+          ${(p.candidati || []).map((k, n) => `<option value="${esc(k.persona_id)}" ${n === 0 ? 'selected' : ''}
             >${esc(k.nominativo)}${k.cf ? ' · ' + esc(k.cf) : ''} (trovata per ${esc(k.come)})</option>`).join('')}
-          <option value="" ${creaProposta ? '' : 'selected'}>${p.candidati?.length ? '— nessuna di queste' : '— non è in anagrafica'}</option>
+          <option value="" ${(p.candidati || []).length || creaProposta ? '' : 'selected'}>${p.candidati?.length ? '— nessuna di queste' : '— non è in anagrafica'}</option>
           <option value="__nuova" ${creaProposta ? 'selected' : ''}>➕ crea l'anagrafica con questi dati</option>
         </select>
         ${creaProposta ? `<p class="hint" style="margin:4px 0 0">Non è in anagrafica: confermando nasce la sua scheda,

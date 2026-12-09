@@ -208,3 +208,19 @@ test('data del modulo confrontata col codice fiscale, senza indovinare il secolo
   assert.equal(nascitaCoerente('RSSMRA80A01H501U', ''), null);
   assert.equal(nascitaCoerente('', '1980-01-01'), null);
 });
+
+/* 09/12/2026: con una persona trovata in anagrafica la tendina «In anagrafica»
+   deve partire su quella. Il template metteva `selected` anche su «— nessuna di
+   queste», che veniva dopo e vinceva: Tolomio e Balladore confermati senza scheda. */
+import { readFileSync } from 'node:fs';
+test('conferma: con una persona trovata la tendina parte su di lei, non su «nessuna»', () => {
+  const src = readFileSync(new URL('../js/corsi-iscrizioni.js', import.meta.url), 'utf8');
+  const sel = src.slice(src.indexOf('data-iz-pid="${p.i}"'), src.indexOf('crea l\'anagrafica con questi dati'));
+  assert.ok(sel.length > 0, 'tendina «In anagrafica» non trovata');
+  /* il primo candidato porta selected */
+  assert.match(sel, /map\(\(k, n\) => `<option value="\$\{esc\(k\.persona_id\)\}" \$\{n === 0 \? 'selected' : ''\}/);
+  /* «nessuna di queste» / «non è in anagrafica» è scelta solo se non ci sono candidati */
+  const vuota = sel.match(/<option value="" \$\{([^}]*)\}/);
+  assert.ok(vuota, 'opzione vuota non trovata');
+  assert.match(vuota[1], /candidati/, 'con candidati l\'opzione vuota non deve essere selected');
+});
