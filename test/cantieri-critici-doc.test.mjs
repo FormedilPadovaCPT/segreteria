@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fraseMotivo, paragrafiAccessoNegato, paragrafiSollecito, corpoMail, corpoRichiestaPec,
   oggettoLettera, nomeFileLettera, slug, destinatariSegnalazione, scheletroSegnalazione, SEGNAPOSTO_MERITO,
-  oggettoSegnalazione, corpoPropostaConferenza, corpoDemanda, corpoUlterioreVisita, mailPresidenza } from '../js/cantieri-critici-doc.js';
+  oggettoSegnalazione, corpoPropostaConferenza, corpoDemanda, corpoUlterioreVisita, mailPresidenza, mailDirettore, mailCommissione } from '../js/cantieri-critici-doc.js';
 
 const caso = { id: 12, data_evento: '2026-09-17', impresa_nome: 'Rossi Costruzioni S.r.l.',
   cantiere_desc: 'Via Olmo snc (Loc. Bronzola), CAMPODARSEGO — CNCEC90', cantiere_breve: 'Via Olmo snc, Campodarsego' };
@@ -153,4 +153,25 @@ test('la mail alla Presidenza mette il pulsante subito dopo la domanda e porta i
   /* senza note della segreteria e senza nota del caso resta l'origine */
   const n = mailPresidenza({ ...caso, origine: 'proposta_segnalazione', tecnico_nome: 'X' }, [], [], link, '');
   assert.match(n.perche, /Il tecnico X propone nel verbale del 17\/09\/2026 la segnalazione/);
+});
+
+// (10/12/2026) Direttore e Commissione nella stessa veste della mail al Presidente
+test('la mail al Direttore nomina i suoi pulsanti e dice che la proposta porta il caso al Presidente', () => {
+  const link = 'https://esempio.invalid/#critico-12';
+  const m = mailDirettore({ ...caso, origine: 'proposta_segnalazione', tecnico_nome: 'X', note: 'Nota del caso.' }, [], [], link, 'Valutazione del coordinatore.');
+  assert.match(m.sopra, /^Gentile Direttore,/);
+  for (const b of ['Propongo di segnalare', 'Propongo di non segnalare']) assert.ok(m.azione.testo.includes(b), b);
+  assert.match(m.perche, /Valutazione del coordinatore\.\n\nNota del caso\./);
+  assert.ok(m.sotto.includes('porta da sola il caso al Presidente'));
+  assert.ok(m.corpo.includes('>>>> ✍️ Apri il caso e fai la proposta (Caso n° 12: la Sua proposta):\n' + link));
+});
+
+test('la mail alla Commissione non ha pulsante: il riquadro dice come rispondere', () => {
+  const m = mailCommissione({ ...caso, origine: 'accesso_negato', tecnico_nome: 'X' }, [], [], '');
+  assert.match(m.sopra, /^Gentili componenti della Commissione Sicurezza,/);
+  assert.equal(m.azione.etichetta, undefined);
+  assert.match(m.azione.testo, /^Rispondete a questa mail/);
+  assert.ok(!m.corpo.includes('>>>>') && !m.corpo.includes('**'));
+  assert.match(m.perche, /negato l'accesso al cantiere il 17\/09\/2026/);
+  assert.ok(m.sotto.includes('spetta al Presidente'));
 });
