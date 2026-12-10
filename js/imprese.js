@@ -1188,7 +1188,9 @@ ${sezioneVisite()}`;
    (spostate dal tab Attività su richiesta dell'utente). */
 function sezioneVisite() {
   const visite = scheda.visite || [];
-  const coloreIpc = (v) => Number(v) ? 'pill-succ' : 'pill-prima';
+  /* (10/12/2026, segnalato dall'utente) l'IPC è una parola (ALTO, MEDIO, BASSO, NR), non un numero:
+     col vecchio Number(v) usciva tutto verde come «prima». Colori del verbale PDF. */
+  const coloreIpc = (v) => ({ ALTO: 'pill-ipc-alto', MEDIO: 'pill-ipc-medio', BASSO: 'pill-ipc-basso' })[String(v || '').toUpperCase()] || 'pill-ipc-nr';
   return `
     <div class="sez">
       <h3>Visite in cantiere — ${visite.length}</h3>
@@ -1209,7 +1211,7 @@ function sezioneVisite() {
                 <td>${esc(v.cantiere_indirizzo || '')}</td>
                 <td>${esc(v.comune_nome || '')}</td>
                 <td>${esc(v.tecnico || '')}</td>
-                <td><span class="pill ${coloreIpc(v.ipc)}">${v.ipc ?? 0}</span></td>
+                <td><span class="pill ${coloreIpc(v.ipc)}">${esc(v.ipc || 'NR')}</span></td>
                 <td class="num">${v.ipc_nc_plus ?? 0} / ${v.ipc_nc_minus ?? 0} / ${v.ipc_oss ?? 0}</td>
                 <td><span class="pill ${v.is_principale ? 'pill-prima' : 'pill-succ'}">
                   ${v.is_principale ? 'prima' : 'successiva'}</span></td>

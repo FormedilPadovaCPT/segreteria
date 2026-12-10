@@ -445,6 +445,11 @@ tr.riga-ceiv{border-left:4px solid var(--ceiv);background:var(--ceiv-bg)}
 .pill-succ{background:var(--succ-bg);color:var(--succ)}
 .pill-ceiv{background:var(--ceiv-bg);color:var(--ceiv)}
 .pill-off{background:var(--grigio-chiaro);color:var(--testo-soft)}
+/* IPC (10/12/2026): gli stessi colori del verbale PDF del gestionale (COLORI_IPC di fatture-tecnici-doc.js) */
+.pill-ipc-alto{background:#fcebeb;color:#c81e1e}
+.pill-ipc-medio{background:#fff1e6;color:#e7500f}
+.pill-ipc-basso{background:#fffae1;color:#9a7c00}
+.pill-ipc-nr{background:#e9f6ec;color:#27ae60}
 /* stato nella lista della Cassa Edile (27/11/2026): attiva verde, sospesa gialla, cessata rossa */
 .pill-cassa-attiva{background:#e3f2d0;color:#3f6d12}
 .pill-cassa-sospesa{background:#fdf0bf;color:#7a5600}
