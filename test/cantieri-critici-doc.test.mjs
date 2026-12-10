@@ -166,12 +166,15 @@ test('la mail al Direttore nomina i suoi pulsanti e dice che la proposta porta i
   assert.ok(m.corpo.includes('>>>> ✍️ Apri il caso e fai la proposta (Caso n° 12: la Sua proposta):\n' + link));
 });
 
-test('la mail alla Commissione non ha pulsante: il riquadro dice come rispondere', () => {
-  const m = mailCommissione({ ...caso, origine: 'accesso_negato', tecnico_nome: 'X' }, [], [], '');
-  assert.match(m.sopra, /^Gentili componenti della Commissione Sicurezza,/);
-  assert.equal(m.azione.etichetta, undefined);
-  assert.match(m.azione.testo, /^Rispondete a questa mail/);
-  assert.ok(!m.corpo.includes('>>>>') && !m.corpo.includes('**'));
+test('la mail alla Commissione chiede il parere col pulsante: decide solo il Presidente', () => {
+  const link = 'https://esempio.invalid/#critico-12';
+  const m = mailCommissione({ ...caso, origine: 'accesso_negato', tecnico_nome: 'X' }, [], [], link, '');
+  assert.match(m.sopra, /^Gentili componenti della Commissione Sicurezza,[\s\S]*il Vostro parere/);
+  assert.equal(m.azione.etichetta, '💬 Apri il caso e dai il parere');
+  for (const b of ['Parere: segnalare', 'Parere: non segnalare']) assert.ok(m.azione.testo.includes(b), b);
+  assert.ok(!m.azione.testo.includes('Decido'));
+  assert.ok(m.corpo.includes('>>>> 💬 Apri il caso e dai il parere (Caso n° 12: il Vostro parere):\n' + link));
+  assert.ok(!m.corpo.includes('**'));
   assert.match(m.perche, /negato l'accesso al cantiere il 17\/09\/2026/);
-  assert.ok(m.sotto.includes('spetta al Presidente'));
+  assert.ok(m.sotto.includes('spetta solo al Presidente'));
 });

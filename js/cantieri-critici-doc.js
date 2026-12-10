@@ -270,24 +270,27 @@ Grazie per l'attenzione. Cordiali saluti.`;
   return { oggetto: `Proposta richiesta: segnalazione agli organi di vigilanza — ${cantiere} — ${d.impresa_nome}`, sopra, azione, perche, sotto, corpo: inRighe(sopra, azione, link, perche, sotto) };
 }
 
-/* (10/12/2026) la richiesta di proposta alla COMMISSIONE SICUREZZA nella stessa veste. Chi ha la nomina
-   non ha un accesso proprio al gestionale: niente pulsante, il riquadro in evidenza dice come rispondere */
-export function mailCommissione(d, eventi, verbali, premessa = '') {
-  const { cantiere, perche, coda } = pezziCaso(d, eventi, verbali, premessa, 'Perché Vi chiediamo la proposta');
+/* (10/12/2026) la mail alla COMMISSIONE SICUREZZA nella stessa veste. I componenti entrano nel gestionale
+   (Mappa e Statistiche) e dal pulsante aprono il caso: ognuno dà il suo PARERE, come il Vicepresidente;
+   decide solo il Presidente (deciso dall'utente lo stesso giorno). Presidente e Vicepresidente sono anche
+   componenti: dallo stesso pulsante trovano i loro, «Decido» e «Parere». */
+export function mailCommissione(d, eventi, verbali, link, premessa = '') {
+  const { cantiere, perche, coda } = pezziCaso(d, eventi, verbali, premessa, 'Perché Vi chiediamo il parere');
   const sopra = `Gentili componenti della Commissione Sicurezza,
 
-Vi chiediamo la Vostra proposta su se e come procedere per il cantiere di **${cantiere}**, impresa **${d.impresa_nome}**: è il caso n° ${d.id} del registro dei cantieri critici.`;
+Vi chiediamo il Vostro parere sulla segnalazione agli organi di vigilanza (SPISAL e/o ITL) del cantiere di **${cantiere}**, impresa **${d.impresa_nome}**: è il caso n° ${d.id} del registro dei cantieri critici.`;
   const azione = {
-    titolo: `👉 Caso n° ${d.id}: come rispondere`,
-    testo: 'Rispondete a questa mail scrivendo che cosa proponete: segnalare il cantiere agli organi di vigilanza (SPISAL e/o ITL), non segnalarlo, oppure un\'altra strada (nuove visite, proposta di conferenza di cantiere all\'impresa).',
+    titolo: `👉 Caso n° ${d.id}: il Vostro parere`,
+    etichetta: '💬 Apri il caso e dai il parere',
+    testo: "Si apre il caso nel gestionale, con le Vostre credenziali, con i verbali e tutta la cronologia. Ciascuno preme «✅ Parere: segnalare» oppure «⛔ Parere: non segnalare»; accanto ai pulsanti c'è uno spazio per una nota. Il Presidente decide dallo stesso caso.",
   };
   const sotto = `**Che cosa succede dopo**
 
-- La segreteria registra la Vostra proposta nella cronologia del caso.
-- La decisione sulla segnalazione agli organi di vigilanza spetta al Presidente.
+- Ogni parere resta nella cronologia del caso col nome di chi l'ha dato, e il Presidente lo vede prima di decidere.
+- La decisione sulla segnalazione agli organi di vigilanza spetta solo al Presidente: se decide di segnalare, la segreteria prepara la segnalazione, la protocolla e la manda; se no, il caso resta aperto e l'Area continua a seguirlo.
 ${coda}
 Grazie per l'attenzione. Cordiali saluti.`;
-  return { oggetto: `Proposta richiesta: cantiere critico — ${cantiere} — ${d.impresa_nome}`, sopra, azione, perche, sotto, corpo: inRighe(sopra, azione, '', perche, sotto) };
+  return { oggetto: `Parere richiesto: segnalazione agli organi di vigilanza — ${cantiere} — ${d.impresa_nome}`, sopra, azione, perche, sotto, corpo: inRighe(sopra, azione, link, perche, sotto) };
 }
 
 /* la richiesta di proposta al Direttore, col link che apre il caso nell'app

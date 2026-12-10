@@ -59,6 +59,16 @@ export const ESITI = {
   nessuna_azione: 'Nessuna azione',
   non_registrato: 'Chiuso, esito non registrato (storico)',
 };
+/* (10/12/2026) i pareri non sono decisioni: si dice di chi sono (Vicepresidente, componenti della Commissione) */
+function etichettaEvento(e) {
+  const dd = e.dati || {};
+  if (e.tipo === 'decisione_organo' && dd.valore === 'parere') return 'Parere del Vicepresidente';
+  if (e.tipo === 'decisione' && dd.valore === 'parere' && dd.chi === 'Commissione') return 'Parere di un componente della Commissione Sicurezza';
+  if (e.tipo === 'decisione' && dd.valore === 'proposta') return 'Proposta';
+  if (e.tipo === 'decisione' && dd.valore === 'parere') return 'Parere';
+  return EVENTI[e.tipo] || e.tipo;
+}
+
 const EVENTI = {
   apertura: 'Apertura', stato: 'Stato', nota: 'Nota',
   lettera_impresa: 'Comunicazione all\'impresa', sollecito: 'Sollecito', pec_richiesta: 'Invio PEC chiesto all\'Amministrazione',
@@ -183,7 +193,7 @@ export async function dettaglio(id, dopo = null) {
     <div style="font-weight:600;margin-bottom:4px">Cronologia</div>
     <div id="cc-crono">${(eventi || []).map((e) => `
       <div class="dt-doc-riga" style="white-space:pre-wrap;font-size:12.5px"><span class="hint">${oraIt(e.created_at)}</span>
-        <strong>${esc(e.tipo === 'decisione_organo' && e.dati?.valore === 'parere' ? 'Parere del Vicepresidente' : (EVENTI[e.tipo] || e.tipo))}</strong>${e.visibile_tecnico ? '' : ' <span class="hint" title="Non lo vede il tecnico">🔒</span>'}
+        <strong>${esc(etichettaEvento(e))}</strong>${e.visibile_tecnico ? '' : ' <span class="hint" title="Non lo vede il tecnico">🔒</span>'}
         ${e.testo ? `— ${esc(e.testo)}` : ''} <span class="hint">${esc(e.autore || '')}</span></div>`).join('') || '<p class="hint">Ancora niente.</p>'}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
       <div class="field" style="flex:0 0 230px"><label>Aggiungi alla cronologia</label>
@@ -625,7 +635,7 @@ async function demanda(d, eventi, dopo) {
   maschera(d, dopo, '🏛 Porta il caso al Presidente o alla Commissione Sicurezza', `
     <p class="hint">Comunicazione interna: niente protocollo. Il caso passa «in attesa di decisione».
       Al <strong>Presidente</strong> spetta la decisione: entra nel gestionale con il link della mail e decide da lì (l'avviso arriva anche al Vicepresidente).
-      La <strong>Commissione Sicurezza</strong> propone, non decide: le si manda la mail, e la sua proposta si scrive poi con «Registra proposta o decisione» (chi ha la nomina non ha un accesso proprio).</p>
+      La <strong>Commissione Sicurezza</strong> non decide: ogni componente apre il caso dal link della mail e dà il suo parere nel gestionale, che resta in cronologia col suo nome. Una proposta arrivata a voce o per mail si scrive con «Registra proposta o decisione».</p>
     <div class="field"><label>A chi</label>
       <select id="mk-chi"><option value="presidenza">Presidente (decide)</option><option value="commissione">Commissione Sicurezza (propone; chi ha oggi la nomina)</option></select></div>
     <div class="field"><label>Perché si chiede di decidere <span class="hint">(per esempio la valutazione del coordinatore; esce nel riquadro del motivo, e per il Presidente resta in cronologia)</span></label><textarea id="mk-testo" rows="5" style="width:100%"></textarea></div>`,
@@ -659,11 +669,11 @@ async function demanda(d, eventi, dopo) {
       toast('Caso portato al Presidente: ha ricevuto un avviso nell\'app, e trovi qui la bozza della mail.', 'ok');
       return;
     }
-    /* (10/12/2026) la Commissione nella stessa veste: senza accesso al gestionale, il riquadro dice come rispondere */
-    const m = mailCommissione(k.caso, eventi, k.verbali, premessa);
+    /* (10/12/2026) la Commissione nella stessa veste: ogni componente apre il caso dal pulsante e dà il suo parere */
+    const m = mailCommissione(k.caso, eventi, k.verbali, link, premessa);
     scaricaEml({
       to: to.join(', '), cc: [k.c.direttore_email || 'direzione@formedilpadova.it', k.c.coordinatore_email].filter(Boolean),
-      oggetto: m.oggetto, corpo: m.corpo, html: await htmlMailCaso(m, ''), nomeFile: `demanda-caso-${d.id}.eml`,
+      oggetto: m.oggetto, corpo: m.corpo, html: await htmlMailCaso(m, link), nomeFile: `demanda-caso-${d.id}.eml`,
     });
     toast(chi === 'presidenza' ? 'Caso portato al Presidente: ha ricevuto un avviso nell\'app, e trovi qui la bozza della mail.' : 'Registrato: caso in attesa di decisione, bozza scaricata.', 'ok');
   });
@@ -916,7 +926,7 @@ export async function confermaDirettore(id) {
       `${esc(v.nr_verbale)} del ${dataIt(v.data_visita)}${v.ipc ? ` — IPC ${esc(v.ipc)}` : ''}${v.segnalazione ? ' — <strong>il tecnico propone la segnalazione</strong>' : ''}`).join('<br>')}</div>` : ''}
     <div style="font-weight:600;margin:8px 0 4px">Cronologia</div>
     ${(eventi || []).filter((e) => e.tipo !== 'stato').map((e) => `<div class="dt-doc-riga" style="white-space:pre-wrap;font-size:12.5px"><span class="hint">${oraIt(e.created_at)}</span>
-      <strong>${esc(e.tipo === 'decisione_organo' && e.dati?.valore === 'parere' ? 'Parere del Vicepresidente' : (EVENTI[e.tipo] || e.tipo))}</strong> ${e.testo ? `— ${esc(e.testo)}` : ''}</div>`).join('') || '<p class="hint">Ancora niente.</p>'}
+      <strong>${esc(etichettaEvento(e))}</strong> ${e.testo ? `— ${esc(e.testo)}` : ''}</div>`).join('') || '<p class="hint">Ancora niente.</p>'}
     <hr style="margin:10px 0;border:0;border-top:1px solid var(--bordo)">
     ${fermo ? `<p class="hint">Il caso è ${esc((STATI[d.stato] || [])[1] || d.stato)}: non c'è niente da proporre.</p>` : `
       ${gia ? `<p class="hint">Hai già risposto: ${esc(gia.testo || '')} Puoi rispondere di nuovo: vale l'ultima.</p>` : ''}
