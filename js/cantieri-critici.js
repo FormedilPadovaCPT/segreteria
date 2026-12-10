@@ -30,7 +30,7 @@ import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer, chiudiD
 import { TIPO_DOC_ACCESSO_NEGATO, CARTELLA_VAULT, oggettoLettera, paragrafiAccessoNegato, paragrafiSollecito,
   corpoMail, corpoRichiestaPec, nomeFileLettera, TIPO_DOC_SEGNALAZIONE, TIPO_DOC_CONFERENZA, SEGNAPOSTO_MERITO, DESTINAZIONI,
   destinatariSegnalazione, oggettoSegnalazione, scheletroSegnalazione, corpoUlterioreVisita, corpoPropostaConferenza,
-  corpoDemanda, corpoRichiestaConferma } from './cantieri-critici-doc.js';
+  corpoDemanda, corpoRichiestaConferma, mailPresidenza } from './cantieri-critici-doc.js';
 import { APP_URL, GESTIONALE_URL } from './config.js';
 import { primoGiornoUfficio, collegaAvvisoChiusura } from './giorni-ufficio.js';
 
@@ -615,7 +615,7 @@ async function demanda(d, eventi, dopo) {
       La <strong>Commissione Sicurezza</strong> propone, non decide: le si manda la mail, e la sua proposta si scrive poi con «Registra proposta o decisione» (chi ha la nomina non ha un accesso proprio).</p>
     <div class="field"><label>A chi</label>
       <select id="mk-chi"><option value="presidenza">Presidente (decide)</option><option value="commissione">Commissione Sicurezza (propone; chi ha oggi la nomina)</option></select></div>
-    <div class="field"><label>Due righe tue, in testa <span class="hint">(facoltative)</span></label><textarea id="mk-testo" rows="3" style="width:100%"></textarea></div>`,
+    <div class="field"><label>Perché si chiede di decidere <span class="hint">(per esempio la valutazione del coordinatore; al Presidente esce nel riquadro «Perché Vi chiediamo di decidere» e resta in cronologia)</span></label><textarea id="mk-testo" rows="5" style="width:100%"></textarea></div>`,
   '📨 Registra e prepara la mail', async () => {
     const chi = $('#mk-chi').value;
     const premessa = $('#mk-testo').value.trim();
@@ -636,6 +636,25 @@ async function demanda(d, eventi, dopo) {
     }
     const link = `${GESTIONALE_URL}#critico-${d.id}`;
     const { scaricaEml } = await import('./eml.js');
+    if (chi === 'presidenza') {
+      /* (10/12/2026, chiesto dall'utente) come le mail che chiedono di autorizzare o firmare:
+         pulsante in evidenza subito dopo la domanda, poi il motivo in un riquadro, poi il resto */
+      const { paginaHtml, corpoInHtml, bloccoAzioneMail, riquadroEvidenza } = await import('./firma.js');
+      const m = mailPresidenza(k.caso, eventi, k.verbali, link, premessa);
+      const motivo = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;border-collapse:collapse;margin:0 0 16px;">
+<tr><td style="background:#FFF6EF;border-left:4px solid #e7500f;padding:12px 16px;">${corpoInHtml(m.perche)}</td></tr></table>`;
+      scaricaEml({
+        to: to.join(', '), cc: [k.c.direttore_email || 'direzione@formedilpadova.it', k.c.coordinatore_email].filter(Boolean),
+        oggetto: m.oggetto,
+        corpo: m.corpo,
+        html: paginaHtml([corpoInHtml(m.sopra),
+          riquadroEvidenza(bloccoAzioneMail({ titolo: m.azione.titolo, testo: m.azione.testo, href: link, etichetta: m.azione.etichetta, larga: true })),
+          motivo, corpoInHtml(m.sotto)].join('\n')),
+        nomeFile: `demanda-caso-${d.id}.eml`,
+      });
+      toast('Caso portato al Presidente: ha ricevuto un avviso nell\'app, e trovi qui la bozza della mail.', 'ok');
+      return;
+    }
     scaricaEml({
       to: to.join(', '), cc: [k.c.direttore_email || 'direzione@formedilpadova.it', k.c.coordinatore_email].filter(Boolean),
       oggetto: `Cantiere critico da valutare — ${k.caso.cantiere_breve} — ${d.impresa_nome}`,

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fraseMotivo, paragrafiAccessoNegato, paragrafiSollecito, corpoMail, corpoRichiestaPec,
   oggettoLettera, nomeFileLettera, slug, destinatariSegnalazione, scheletroSegnalazione, SEGNAPOSTO_MERITO,
-  oggettoSegnalazione, corpoPropostaConferenza, corpoDemanda, corpoUlterioreVisita } from '../js/cantieri-critici-doc.js';
+  oggettoSegnalazione, corpoPropostaConferenza, corpoDemanda, corpoUlterioreVisita, mailPresidenza } from '../js/cantieri-critici-doc.js';
 
 const caso = { id: 12, data_evento: '2026-09-17', impresa_nome: 'Rossi Costruzioni S.r.l.',
   cantiere_desc: 'Via Olmo snc (Loc. Bronzola), CAMPODARSEGO — CNCEC90', cantiere_breve: 'Via Olmo snc, Campodarsego' };
@@ -129,4 +129,28 @@ test('se il coordinatore ha scritto il merito, prende il posto del segnaposto', 
   assert.ok(!t.includes(SEGNAPOSTO_MERITO));
   /* vuoto o di soli spazi: resta il segnaposto, che blocca il protocollo */
   assert.ok(scheletroSegnalazione(caso, v, 'Spett.le SPISAL,', '   ').includes(SEGNAPOSTO_MERITO));
+});
+
+// (10/12/2026, chiesto dall'utente) la mail al Presidente: domanda, pulsante, motivo, che cosa succede dopo
+test('la mail alla Presidenza mette il pulsante subito dopo la domanda e porta il motivo scritto in segreteria', () => {
+  const link = 'https://esempio.invalid/#critico-12';
+  const v = [{ nr_verbale: 'CPT/26_27/0001', data_visita: '2026-09-17', ipc: 'ALTO', segnalazione: true }];
+  const ev = [{ tipo: 'apertura', created_at: '2026-09-17T10:00:00Z', testo: 'aperto' },
+    { tipo: 'ulteriore_visita', created_at: '2026-09-20T10:00:00Z', testo: 'Chiesta una nuova visita.' }];
+  const m = mailPresidenza({ ...caso, origine: 'proposta_segnalazione', tecnico_nome: 'De Marco Arch. Nicola', note: 'Nel verbale il tecnico propone la segnalazione.' },
+    ev, v, link, 'Il cantiere appare non controllato.');
+  assert.match(m.sopra, /^Gentile Presidente, gentile Vicepresidente,/);
+  assert.equal(m.azione.etichetta, '⚖️ Apri il caso e decidi');
+  /* i nomi dei pulsanti sono quelli della pagina Presidenza del gestionale */
+  for (const b of ['Decido di segnalare', 'Decido di non segnalare', 'Parere: segnalare', 'Parere: non segnalare']) assert.ok(m.azione.testo.includes(b), b);
+  assert.match(m.perche, /Il cantiere appare non controllato\.\n\nNel verbale il tecnico propone la segnalazione\./);
+  assert.ok(!m.perche.includes('propone nel verbale del'), "con la nota del caso l'origine non si ripete");
+  assert.ok(m.sotto.includes('CPT/26_27/0001 del 17/09/2026 — IPC ALTO'));
+  assert.ok(m.sotto.includes('Chiesta una nuova visita.') && !m.sotto.includes('— aperto'));
+  /* la versione in righe ha la riga >>>> che diventa il pulsante in evidenza, e niente asterischi */
+  assert.ok(m.corpo.includes('>>>> ⚖️ Apri il caso e decidi (Caso n° 12: decisione sulla segnalazione):\n' + link));
+  assert.ok(!m.corpo.includes('**'));
+  /* senza note della segreteria e senza nota del caso resta l'origine */
+  const n = mailPresidenza({ ...caso, origine: 'proposta_segnalazione', tecnico_nome: 'X' }, [], [], link, '');
+  assert.match(n.perche, /Il tecnico X propone nel verbale del 17\/09\/2026 la segnalazione/);
 });

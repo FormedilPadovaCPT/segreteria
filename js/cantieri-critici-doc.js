@@ -193,6 +193,45 @@ ${vv ? `\nVerbali sul cantiere:\n${vv}\n` : ''}${crono ? `\nChe cosa è stato fa
 ${a === 'commissione' ? 'La proposta verrà registrata nel caso; la decisione sulla segnalazione agli organi di vigilanza spetta al Presidente.' : 'La decisione verrà registrata nel caso; la segnalazione agli organi di vigilanza esce solo con la Sua decisione.'}`;
 }
 
+/* (10/12/2026, chiesto dall'utente dopo il caso 256) la mail che porta il caso al PRESIDENTE e al
+   Vicepresidente, sul modello di quelle che chiedono di autorizzare o firmare (il mandato per Patrizia):
+   prima la domanda in una riga, poi il pulsante in evidenza con come si risponde, poi il motivo (le note
+   scritte dalla segreteria o dal coordinatore e quelle del tecnico), che cosa succede con ciascuna
+   decisione, i verbali. Il vecchio testo unico si leggeva solo ingrandendo il carattere.
+   Restituisce i pezzi in testo: l'HTML lo compone cantieri-critici.js con firma.js. */
+export function mailPresidenza(d, eventi, verbali, link, premessa = '') {
+  const cantiere = d.cantiere_breve || d.cantiere_desc || '';
+  const vv = (verbali || []).map((v) => `- ${v.nr_verbale} del ${dataIt(v.data_visita)}${v.ipc ? ` — IPC ${v.ipc}` : ''}${v.segnalazione ? ' — il tecnico propone la segnalazione' : ''}`).join('\n');
+  const crono = (eventi || []).filter((e) => !['stato', 'apertura', 'demandata'].includes(e.tipo))
+    .map((e) => `- ${dataIt(String(e.created_at).slice(0, 10))} — ${e.testo || e.tipo}`).join('\n');
+  const origine = d.origine === 'proposta_segnalazione'
+    ? `Il tecnico ${d.tecnico_nome || ''} propone nel verbale del ${dataIt(d.data_evento)} la segnalazione agli organi di vigilanza.`.replace(/\s+/g, ' ')
+    : `Al tecnico ${d.tecnico_nome || ''} è stato negato l'accesso al cantiere il ${dataIt(d.data_evento)}.`.replace(/\s+/g, ' ');
+  const sopra = `Gentile Presidente, gentile Vicepresidente,
+
+Vi chiediamo di decidere se segnalare agli organi di vigilanza (SPISAL e/o ITL) il cantiere di **${cantiere}**, impresa **${d.impresa_nome}**: è il caso n° ${d.id} del registro dei cantieri critici.`;
+  const azione = {
+    titolo: `👉 Caso n° ${d.id}: decisione sulla segnalazione`,
+    etichetta: '⚖️ Apri il caso e decidi',
+    testo: "Si apre il caso nel gestionale, con i verbali e tutta la cronologia. Il Presidente preme «✅ Decido di segnalare» oppure «⛔ Decido di non segnalare»; il Vicepresidente dà il suo parere con «✅ Parere: segnalare» oppure «⛔ Parere: non segnalare». Accanto ai pulsanti c'è uno spazio per una nota.",
+  };
+  const note = String(premessa || '').trim();
+  /* la nota del caso, se c'è, dice già da dove nasce (la scrive il verbale): non si ripete l'origine */
+  const base = String(d.note || '').trim() || origine;
+  const perche = `**Perché Vi chiediamo di decidere**
+
+${note ? `${note}\n\n` : ''}${base}`;
+  const sotto = `**Che cosa succede dopo**
+
+- Se il Presidente decide di segnalare, la segreteria prepara la segnalazione a SPISAL e/o ITL, la protocolla e la manda.
+- Se decide di non segnalare, il caso resta aperto e l'Area continua a seguirlo con gli altri strumenti: nuove visite, proposta di conferenza di cantiere all'impresa.
+- La decisione spetta al Presidente; il parere del Vicepresidente resta scritto nella cronologia del caso.
+${vv ? `\n**Verbali sul cantiere**\n\n${vv}\n` : ''}${crono ? `\n**Che cosa è stato fatto finora**\n\n${crono}\n` : ''}
+Grazie per l'attenzione. Cordiali saluti.`;
+  const corpo = `${sopra}\n\n>>>> ${azione.etichetta} (${azione.titolo.replace(/^👉 /, '')}):\n${link}\n\n${azione.testo}\n\n${perche}\n\n${sotto}`.replace(/\*\*/g, '');
+  return { oggetto: `Da decidere: segnalazione agli organi di vigilanza — ${cantiere} — ${d.impresa_nome}`, sopra, azione, perche, sotto, corpo };
+}
+
 /* la richiesta di proposta al Direttore, col link che apre il caso nell'app
    (il suo ingresso è limitato: vede il caso e può solo proporre di segnalare o no;
    la proposta porta il caso al Presidente, che decide — 16/11/2026) */
