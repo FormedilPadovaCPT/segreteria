@@ -22,6 +22,7 @@ import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer } from '
 import { scaricaEml } from './eml.js';
 import { scaricaPdf, pdfFoglioSala } from './corsi-doc.js';
 import { cfValido, nascitaCoerente } from './corsi-anagrafica.js';
+import { codiceDaModulo, esitoUfficiale, campoImpresaHtml, sceltaImpresa, messaggiImprese } from './iscr-impresa-ufficiale.js';
 
 const SEMAFORO = {
   verde: ['🟢', 'persona nuova'],
@@ -353,6 +354,18 @@ async function formIstruttoria(c, r, ricarica) {
   if (error) return toast(error.message, 'err');
 
   const ric = ist.richiedente || {};
+
+  /* (11/12/2026) i dati ufficiali delle imprese scritte nel modulo: una
+     richiesta per codice, tutte insieme; la finestra si apre subito, il campo
+     «La sua impresa» dice che sta aspettando e si ridisegna quando arrivano. */
+  const ufficiali = new Map();
+  const codici = new Map();
+  (ist.persone || []).forEach((p) => {
+    const k = codiceDaModulo(p.impresa?.piva);
+    if (k) { codici.set(k.chiave, k); ufficiali.set(k.chiave, 'attesa'); }
+  });
+  const esitoDi = (imp) => { const k = codiceDaModulo(imp?.piva); return k ? ufficiali.get(k.chiave) : undefined; };
+
   const scheda = (p) => {
     const [ico, spiega] = SEMAFORO[p.semaforo] || SEMAFORO.verde;
     const d = p.dati || {};
@@ -361,10 +374,9 @@ async function formIstruttoria(c, r, ricarica) {
       d.ruolo, d.mansione, d.email].filter(Boolean).map(esc).join(' · ');
 
     /* l'impresa di QUESTA riga: candidati dall'anagrafica, e la scelta è per
-       persona perché a un corso si iscrivono lavoratori di imprese diverse */
-    const candImp = (imp.candidati || []).map((k) => `<option value="${esc(k.impresa_id)}" selected
-      >${esc(k.ragione_sociale)}${k.comune ? ' · ' + esc(k.comune) : ''}${
-        k.stato_cassa ? ' · ' + esc(k.stato_cassa) : ''}</option>`).join('');
+       persona perché a un corso si iscrivono lavoratori di imprese diverse.
+       Il campo lo disegna campoImpresaHtml (iscr-impresa-ufficiale.js), che
+       dall'11/12/2026 propone anche di creare l'impresa coi dati ufficiali. */
 
     /* dove la persona risulta a noi ADESSO: se è un'altra impresa, il
        passaggio va visto, non eseguito di nascosto */
@@ -427,17 +439,7 @@ async function formIstruttoria(c, r, ricarica) {
         ${nascitaStorta ? `<p class="hint" style="margin:4px 0 0;color:var(--rosso)">⚠️ La data di nascita scritta nel modulo
           (${esc(dataIt(d.nato_il))}) non coincide col codice fiscale: uno dei due è sbagliato, va chiesto prima dell'attestato.</p>` : ''}</div>
 
-      <div class="field" style="margin:0"><label>La sua impresa
-        <span class="hint">${imp.ereditata ? '(non indicata: vale quella di chi ha compilato)' : ''}</span></label>
-        <div class="hint" style="margin:0 0 4px">Sul modulo: <strong>${esc(imp.ragione_sociale || '—')}</strong>${
-          imp.piva ? ' · ' + esc(imp.piva) : ''}</div>
-        <select data-iz-imp="${p.i}">
-          ${candImp}
-          <option value="">— nessun aggancio: resta il solo nome scritto</option>
-        </select>
-        ${!candImp ? `<p class="hint" style="margin:4px 0 0">Non trovata in anagrafica.
-          Se è nuova, creala dalla pagina <strong>Imprese</strong> e poi torna qui.</p>` : ''}
-      </div>
+      ${campoImpresaHtml(p.i, imp, esitoDi(imp))}
       ${rigaRapporto}
     </div>`;
   };
@@ -474,7 +476,8 @@ async function formIstruttoria(c, r, ricarica) {
         i: p.i, azione: az,
         persona_id: pid === '__nuova' ? null : (pid || null),
         crea_anagrafica: pid === '__nuova',
-        impresa_id: impSel ? (impSel.value || null) : null,
+        /* impresa_id, e i dati ufficiali per crearla o completarla (11/12/2026) */
+        ...sceltaImpresa(impSel ? impSel.value : '', p.impresa, esitoDi(p.impresa)),
         rapporto: rappSel ? rappSel.value : (pid === '__nuova' ? 'crea' : 'niente'),
       };
     });
@@ -498,6 +501,8 @@ async function formIstruttoria(c, r, ricarica) {
     const avvisi = compl.flatMap((x) => (x.avvisi || []).map((a) => `${x.nominativo}: ${a}`));
     if (fatti.length) toast(`Anagrafica completata coi dati del modulo — ${fatti.join(' · ')}.`, 'ok');
     if (avvisi.length) toast(`Da guardare in anagrafica — ${avvisi.join(' · ')}.`, 'err');
+    /* imprese create o completate coi dati ufficiali, e quelle non create (11/12/2026) */
+    messaggiImprese(data).forEach((m) => toast(m.testo, m.tipo));
     /* registrazione in sala: con l'iscritto confermato si scrivono le firme.
        Agli altri la mail di conferma col codice la manda il DATABASE appena la
        richiesta è confermata (trigger): non dipende da questa pagina, che
@@ -527,6 +532,37 @@ async function formIstruttoria(c, r, ricarica) {
     await pubblica(c, true);
     ricarica();
   });
+
+  /* i dati ufficiali (11/12/2026): finché non arrivano la conferma aspetta,
+     così non parte senza la proposta dell'impresa. Si legge sempre l'esito:
+     un errore è «non verificata», mai «non esiste». */
+  if (!codici.size) return;
+  const btnConf = $('#iz-conferma');
+  const testoConf = btnConf.textContent;
+  btnConf.disabled = true;
+  btnConf.textContent = '⏳ aspetto i dati ufficiali delle imprese…';
+  await Promise.all([...codici.values()].map(async (k) => {
+    let esito;
+    try {
+      const { data, error } = await sb.functions.invoke('dati-impresa-ufficiali', { body: { piva: k.piva, cf: k.cf } });
+      if (error) {
+        let m = error.message || 'errore';
+        try { const j = await error.context.json(); if (j?.error) m = j.error; } catch (_) { /* risposta non JSON */ }
+        throw new Error(m);
+      }
+      esito = esitoUfficiale(data, k);
+    } catch (e) {
+      esito = { verificata: false, motivo: 'non sono riuscito a leggere i dati ufficiali: ' + (e.message || e) };
+    }
+    ufficiali.set(k.chiave, esito);
+  }));
+  /* finestra chiusa nel frattempo (o aperta su un'altra richiesta): non si tocca niente */
+  if (!btnConf.isConnected) return;
+  (ist.persone || []).forEach((p) => {
+    const box = document.querySelector(`[data-iz-impbox="${p.i}"]`);
+    if (box && codiceDaModulo(p.impresa?.piva)) box.outerHTML = campoImpresaHtml(p.i, p.impresa, esitoDi(p.impresa));
+  });
+  btnConf.disabled = false; btnConf.textContent = testoConf;
 }
 
 /* ── un'iscrizione arrivata per telefono o per mail ───────────────────────
