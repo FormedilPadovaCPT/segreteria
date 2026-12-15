@@ -40,6 +40,7 @@ import { pdfLib, qrGen } from './cdn.js';
 import { formattaCodice } from './attestati-verifica.js';
 import { testoCompenso } from './corsi-compensi.js';
 import { orarioGiornata } from './corsi-orari.js';
+import { ETICHETTE_SCALA, mediaIt, perc } from './quest-riepilogo.js';
 
 const SX = 57;
 const DX = 538;
@@ -1057,6 +1058,122 @@ export async function pdfQuestionarioCartaceo(corso, quest) {
   pagine.forEach((p) => {
     T(p, `Questionario anonimo · corso ${corso.id} · ${quest.codice || ''}`, X0, 40, 6.8, F.r, C.tenue);
     T(p, 'da consegnare al docente', X1, 40, 6.8, F.i, C.tenue, { al: 'r' });
+  });
+  return salva(k.doc);
+}
+
+/* ── 2-quater. IL RIEPILOGO DELLE RISPOSTE (15/12/2026) ───────────────────────
+   Che cosa hanno risposto, domanda per domanda: media e voti per le scale,
+   conteggi per le scelte, i commenti per esteso (in ordine alfabetico: vedi
+   quest-riepilogo.js). Il conto lo fa riepilogoRisposte; qui solo la pagina.
+   `info`: { codice, chiuso_il, presenti, relatori[] }. */
+export async function pdfRiepilogoQuestionario(corso, rie, info = {}) {
+  const k = await apriCiclo();
+  const { F, C } = k;
+  const H = A4[1], X0 = 70, X1 = 545, Wc = X1 - X0, FONDO = 70;
+  let pg = k.pagina();
+  let y;
+  const spazio = (alto) => { if (y - alto < FONDO) { pg = k.pagina(); y = H - 60; } };
+
+  const lh = altLogo(k, 88);
+  logoIn(k, pg, X1 - 88, H - 30 - lh, 88);
+  T(pg, 'QUESTIONARIO DI GRADIMENTO · RIEPILOGO DELLE RISPOSTE', X0, H - 34, 7, F.r, C.arancio, { sp: 1.4 });
+  const tit = righe(corso.titolo || '', F.b, 13, Wc - 104).slice(0, 3);
+  tit.forEach((r, i) => T(pg, r, X0, H - 54 - i * 16, 13, F.b, C.grigio));
+  y = H - 54 - tit.length * 16;
+  T(pg, [dataIt(corso.data_inizio), corso.sede].filter(Boolean).join(' · '), X0, y - 2, 9, F.r, C.tenue);
+  y -= 14;
+  if ((info.relatori || []).length) {
+    righe(`Relatori: ${info.relatori.join(', ')}`, F.r, 9, Wc).forEach((r) => { T(pg, r, X0, y - 2, 9, F.r, C.tenue); y -= 12; });
+  }
+  y -= 4;
+  linea(pg, X0, y, X1, y, C.linea, 0.8);
+  y -= 22;
+
+  /* il quadro: quante risposte, da dove, su quanti presenti */
+  const quante = `${rie.totale} ${rie.totale === 1 ? 'risposta' : 'risposte'}`;
+  T(pg, quante, X0, y, 16, F.b, C.arancio);
+  const dett = [rie.carta ? `${rie.online} online e ${rie.carta} su carta` : (rie.totale ? 'tutte online' : ''),
+    info.presenti ? `su ${info.presenti} presenti` : ''].filter(Boolean).join(' · ');
+  if (dett) T(pg, dett, X0 + F.b.widthOfTextAtSize(quante, 16) + 10, y + 1, 9.5, F.r, C.grigio);
+  y -= 16;
+  const avvisi = [];
+  if (rie.fuori) avvisi.push(`${rie.fuori} ${rie.fuori === 1 ? 'risposta arrivata' : 'risposte arrivate'} oltre il tetto o fuori dalla finestra: ${rie.fuori === 1 ? 'è conservata' : 'sono conservate'} ma non ${rie.fuori === 1 ? 'è contata' : 'sono contate'} qui.`);
+  if (info.chiuso_il && new Date(info.chiuso_il) > new Date()) {
+    const d = new Date(info.chiuso_il);
+    const giorno = d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+    const ora = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).replace(':', '.');
+    avvisi.push(`Il questionario è ancora aperto fino al ${dataIt(giorno)} alle ${ora}: questo riepilogo è parziale.`);
+  }
+  avvisi.push('Il questionario è anonimo: i commenti sono riportati come sono stati scritti, in ordine alfabetico.');
+  for (const a of avvisi) righe(a, F.i, 8.5, Wc).forEach((r) => { T(pg, r, X0, y, 8.5, F.i, C.tenue); y -= 11; });
+  y -= 12;
+
+  const LBL = 205, BX = X0 + LBL + 8, BW = 190;
+  const barra = (testo, n, su, max, evid) => {
+    const et = righe(testo, F.r, 9.5, LBL);
+    spazio(et.length * 12 + 4);
+    et.forEach((r, i) => T(pg, r, X0, y - i * 12, 9.5, F.r, C.grigio));
+    pg.drawRectangle({ x: BX, y: y - 3, width: BW, height: 10, color: C.zebra });
+    if (n) pg.drawRectangle({ x: BX, y: y - 3, width: Math.max(2, BW * n / (max || 1)), height: 10, color: evid ? C.arancio : C.bordo });
+    T(pg, `${n}`, BX + BW + 10, y - 1, 9.5, F.b, C.grigio);
+    T(pg, `${perc(n, su)}%`, X1, y - 1, 9, F.r, C.tenue, { al: 'r' });
+    y -= et.length * 12 + 6;
+  };
+
+  rie.domande.forEach((d, idx) => {
+    const tit2 = righe(`${idx + 1}. ${d.testo || ''}`, F.b, 11, Wc);
+    /* la domanda resta intera sulla sua pagina (i commenti lunghi possono andare a capo pagina) */
+    const corpo = d.tipo === 'scala' ? 5 * 13 + 8
+      : d.tipo === 'testo' ? (d.testi[0] ? righe(d.testi[0], F.r, 9.5, Wc - 14).length * 12 + 5 : 14)
+      : d.scelte.reduce((h, x) => h + righe(x.testo, F.r, 9.5, LBL).length * 12 + 6, 2);
+    spazio(tit2.length * 14 + 18 + corpo);
+    tit2.forEach((r, i) => T(pg, r, X0, y - i * 14, 11, F.b, C.grigio));
+    y -= tit2.length * 14;
+    const tipoTxt = d.tipo === 'scala' ? 'voto da 1 a 5' : d.tipo === 'multipla' ? 'più risposte possibili: le percentuali non fanno 100'
+      : d.tipo === 'scelta' ? 'una sola risposta' : 'testo libero';
+    T(pg, `${tipoTxt} · ${d.risposero} su ${rie.totale} hanno risposto`, X0, y - 2, 8, F.i, C.tenue);
+    y -= 18;
+
+    if (d.tipo === 'scala') {
+      T(pg, d.media == null ? '—' : `${mediaIt(d.media)} / 5`, X0, y - 4, 18, F.b, C.arancio);
+      T(pg, 'media', X0, y - 16, 7.5, F.r, C.tenue);
+      const max = Math.max(...d.conti.map((c) => c.n));
+      const xs = X0 + 90;
+      d.conti.slice().reverse().forEach((c, i) => {
+        const yy = y - i * 13;
+        T(pg, `${c.voto} · ${ETICHETTE_SCALA[c.voto]}`, xs, yy, 8.5, F.r, C.grigio);
+        pg.drawRectangle({ x: xs + 85, y: yy - 2, width: 200, height: 8, color: C.zebra });
+        if (c.n) pg.drawRectangle({ x: xs + 85, y: yy - 2, width: Math.max(2, 200 * c.n / (max || 1)), height: 8, color: c.voto >= 4 ? C.arancio : C.bordo });
+        T(pg, String(c.n), xs + 295, yy, 8.5, F.b, C.grigio);
+      });
+      y -= 5 * 13 + 8;
+    } else if (d.tipo === 'scelta' || d.tipo === 'multipla') {
+      const max = Math.max(1, ...d.scelte.map((s) => s.n));
+      for (const s of d.scelte) barra(s.fuoriElenco ? `${s.testo} (non più fra le opzioni)` : s.testo, s.n, d.risposero, max, s.n === max && s.n > 0);
+      y -= 2;
+    } else if (!d.testi.length) {
+      T(pg, 'Nessun commento.', X0, y, 9.5, F.i, C.tenue);
+      y -= 14;
+    } else {
+      for (const t of d.testi) {
+        const rr = righe(`«${t}»`, F.r, 9.5, Wc - 14);
+        spazio(rr.length * 12 + 4);
+        T(pg, '–', X0, y, 9.5, F.r, C.arancio);
+        rr.forEach((r, i) => T(pg, r, X0 + 12, y - i * 12, 9.5, F.r, C.nero));
+        y -= rr.length * 12 + 5;
+      }
+    }
+    y -= 14;
+  });
+
+  if (!rie.domande.length) T(pg, 'Il questionario non ha domande.', X0, y, 10, F.i, C.tenue);
+
+  const pagine = k.doc.getPages();
+  const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+  pagine.forEach((p, i) => {
+    T(p, `Riepilogo del questionario anonimo · corso ${corso.id}${info.codice ? ` · ${info.codice}` : ''} · stampato il ${dataIt(oggi)}`, X0, 40, 6.8, F.r, C.tenue);
+    T(p, `pagina ${i + 1} di ${pagine.length}`, X1, 40, 6.8, F.i, C.tenue, { al: 'r' });
   });
   return salva(k.doc);
 }

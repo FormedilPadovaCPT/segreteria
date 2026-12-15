@@ -23,7 +23,8 @@
    ============================================================================ */
 
 import { sb, state, $, esc, dataIt, oggiIso, toast, attendi, apriDrawer } from './core.js';
-import { scaricaPdf, pdfFoglioQuestionario, pdfQuestionarioCartaceo } from './corsi-doc.js';
+import { scaricaPdf, pdfFoglioQuestionario, pdfQuestionarioCartaceo, pdfRiepilogoQuestionario } from './corsi-doc.js';
+import { riepilogoRisposte } from './quest-riepilogo.js';
 
 export const MODELLI = {
   conferenza: 'Conferenza di cantiere — due domande',
@@ -178,6 +179,7 @@ export function sezioneQuest(c, q, iscritti) {
     </div>`}
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <button class="btn btn-ghost btn-sm" id="qz-riepilogo"${(r.raccolte ?? 0) + (r.fuori ?? 0) ? '' : ' disabled title="Non è ancora arrivata nessuna risposta"'}>📊 Riepilogo risposte (PDF)</button>
       <button class="btn btn-ghost btn-sm" id="qz-foglio">📄 Foglio col QR (PDF)</button>
       <button class="btn btn-ghost btn-sm" id="qz-cartaceo">🖨 Questionario da stampare</button>
       <button class="btn btn-ghost btn-sm" id="qz-carta">✍ Registra un cartaceo</button>
@@ -237,6 +239,28 @@ export function collegaQuest(c, q, iscritti, ricarica) {
     await pubblica(c, false);
     attendi(btn, false);
     ricarica();
+  });
+
+  /* il riepilogo delle risposte (15/12/2026): che cosa hanno risposto, domanda per domanda */
+  body.querySelector('#qz-riepilogo')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    attendi(btn, true);
+    try {
+      const [{ data: risposte, error }, tronco, { data: interventi }] = await Promise.all([
+        sb.from('s_quest_risposte').select('id,fonte,risposte,oltre_tetto').eq('corso_id', c.id).order('id'),
+        domandeTronco(c),
+        sb.from('s_corsi_interventi').select('nominativo,qualita').eq('corso_id', c.id).order('ordine', { ascending: true, nullsFirst: false }),
+      ]);
+      /* una lettura fallita non è «nessuna risposta» */
+      if (error) throw new Error(`Non sono riuscito a leggere le risposte: ${error.message}`);
+      const rie = riepilogoRisposte([...tronco, ...q.domande], risposte || []);
+      const relatori = [...new Set((interventi || []).filter((x) => ['docente', 'codocente', 'relatore'].includes(x.qualita))
+        .map((x) => String(x.nominativo || '').trim()).filter(Boolean))];
+      const presenti = (iscritti || []).filter((i) => ['presente', 'presente_online'].includes(i.esito)).length;
+      const byte = await pdfRiepilogoQuestionario(c, rie, { codice: c.quest_codice, chiuso_il: q.link?.chiuso_il || c.quest_chiuso_il, presenti, relatori });
+      scaricaPdf(byte, `${oggiIso().replace(/-/g, '_')}_REL_Formedil-Padova_riepilogo-questionario_corso-${c.id}.pdf`);
+    } catch (e) { toast(e.message, 'err'); }
+    attendi(btn, false);
   });
 
   body.querySelector('#qz-foglio')?.addEventListener('click', async (ev) => {

@@ -197,6 +197,7 @@ window.AIUTO_TESTI = {
   'qz-apre': 'Da quando il questionario risponde (per esempio a fine incontro). Vuoto = da subito. Codice e QR nascono comunque adesso, e si stampano.',
   'qz-apre-cambia': 'Da quando il questionario risponde. Prima di quell’ora chi inquadra il QR legge quando si apre; vuoto = risponde già adesso.',
   'qz-apre-salva': 'Salva la nuova ora di apertura e la manda al portale. Il QR stampato resta buono.',
+  'qz-riepilogo': 'Scarica il PDF con quello che hanno risposto: media e voti di ogni domanda, conteggi delle scelte, commenti per esteso. Anonimo; se il questionario è ancora aperto il PDF lo dice.',
   'qz-foglio': 'Stampa il foglio con il QR del questionario.',
   'qz-cartaceo': 'Stampa il questionario da compilare a mano.',
   'qz-carta': 'Registra le risposte di un questionario compilato su carta.',
