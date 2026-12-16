@@ -1,6 +1,7 @@
 -- 38 — Progetto formativo dell'edizione, verbale di verifica finale, guardiano degli attestati
 -- (13/10/2026, lotto 3 del fascicolo corso digitale). Eseguita sul database il 13/10/2026 dentro una
 -- transazione annullata: tutti gli assert passano. Dati INVENTATI.
+-- (16/12/2026) Il trigger delle iniziali maiuscole salva «Rossi Mario»: i nomi si confrontano con upper().
 begin;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"role":"authenticated","email":"cptpd@did.formedilpadova.it","sub":"00000000-0000-0000-0000-000000000003"}', true);
@@ -19,9 +20,9 @@ begin
   assert (select progetto_stato from public.s_corsi where id = v_corso) = 'pronto', 'progetto pronto';
   v := public.corso_verbale_prepara(v_corso);
   assert jsonb_array_length(v.scrutinio) = 2 and jsonb_array_length(v.esaminatori) = 1 and v.data_verifica = '2026-10-13', 'scrutinio con 2 iscritti e 1 esaminatore';
-  select (r ->> 'ammesso')::boolean into ok from jsonb_array_elements(v.scrutinio) r where r ->> 'nominativo' = 'ROSSI MARIO';
+  select (r ->> 'ammesso')::boolean into ok from jsonb_array_elements(v.scrutinio) r where upper(r ->> 'nominativo') = 'ROSSI MARIO';
   assert ok, 'Rossi con 8 ore su 8 e'' ammesso';
-  select (r ->> 'ammesso')::boolean into ok from jsonb_array_elements(v.scrutinio) r where r ->> 'nominativo' = 'BIANCHI LUCA';
+  select (r ->> 'ammesso')::boolean into ok from jsonb_array_elements(v.scrutinio) r where upper(r ->> 'nominativo') = 'BIANCHI LUCA';
   assert not ok, 'Bianchi con 6 ore su 8 (75%) non e'' ammesso';
   begin
     perform public.corso_verbale_stato(v.id, 'pronto'); raise exception 'ATTESO_FALLIMENTO';
@@ -30,7 +31,7 @@ begin
     raise notice 'OK: non pronto senza esito della verifica (%)', sqlerrm;
   end;
   v := public.corso_verbale_salva(jsonb_build_object('id', v.id, 'scrutinio',
-        (select jsonb_agg(case when r ->> 'nominativo' = 'ROSSI MARIO' then r || '{"verifica":"colloquio"}'::jsonb else r end) from jsonb_array_elements(v.scrutinio) r)));
+        (select jsonb_agg(case when upper(r ->> 'nominativo') = 'ROSSI MARIO' then r || '{"verifica":"colloquio"}'::jsonb else r end) from jsonb_array_elements(v.scrutinio) r)));
   begin
     perform public.corso_verbale_stato(v.id, 'pronto'); raise exception 'ATTESO_FALLIMENTO';
   exception when others then
@@ -53,7 +54,7 @@ reset role;
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 do $$
-declare v_v bigint; v_corso bigint; v_f bigint; st text;
+declare v_v bigint; v_corso bigint; v_f bigint; st text; n int;
 begin
   select id, corso_id into v_v, v_corso from public.s_corsi_verbali_verifica where stato = 'in_firma' order by id desc limit 1;
   insert into public.s_firme (tipo, rif, titolo, nome_file, file_originale, sha256_originale, riquadro, richiesta_da, firmatario_email, firmatario_ruolo, ordine, stato)
@@ -61,7 +62,9 @@ begin
   update public.s_firme set stato = 'firmata', firmata_il = now(), file_firmato = 'firmate/v.pdf', sha256_firmato = repeat('f', 64) where id = v_f;
   select stato into st from public.s_corsi_verbali_verifica where id = v_v;
   assert st = 'firmato', 'il verbale e'' firmato dopo la firma (' || st || ')';
-  update public.s_corsi_iscritti set attestato_numero = '99/2026' where corso_id = v_corso and nominativo = 'ROSSI MARIO';
+  update public.s_corsi_iscritti set attestato_numero = '99/2026' where corso_id = v_corso and upper(nominativo) = 'ROSSI MARIO';
+  get diagnostics n = row_count;
+  assert n = 1, 'l''attestato va a Rossi (righe toccate: ' || n || ')';
   raise notice 'OK: dopo il verbale firmato l''attestato passa';
 end $$;
 rollback;

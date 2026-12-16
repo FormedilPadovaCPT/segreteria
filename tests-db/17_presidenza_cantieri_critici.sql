@@ -53,7 +53,8 @@ begin
   assert public.is_presidenza(), 'il presidente e'' presidenza';
   assert (select count(*) from public.s_cantieri_critici where id = v_id) = 1, 'il presidente legge il caso';
   d := public.s_direzione_in_attesa();
-  assert jsonb_array_length(d -> 'critici') = 1 and (d -> 'critici' -> 0 ->> 'id')::bigint = v_id, 'il presidente vede il caso in attesa: ' || d::text;
+  -- (16/12/2026) in coda possono esserci casi veri: si guarda che ci sia quello di prova, non che sia l'unico
+  assert exists (select 1 from jsonb_array_elements(d -> 'critici') e where (e ->> 'id')::bigint = v_id), 'il presidente vede il caso in attesa: ' || d::text;
 
   -- solo segnalare / non_segnalare, e chi risponde si legge dalla carica
   ok := false;
@@ -100,7 +101,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', v_dir)::text, true);
   perform set_config('role', 'authenticated', true);
   d := public.s_direzione_in_attesa();
-  assert jsonb_array_length(d -> 'critici') = 0, 'il Direttore non vede i casi demandati alla presidenza: ' || d::text;
+  assert not exists (select 1 from jsonb_array_elements(d -> 'critici') e where (e ->> 'id')::bigint in (v_id, v_id2)), 'il Direttore non vede i casi demandati alla presidenza: ' || d::text;
 
   raise notice 'OK presidenza cantieri critici';
 end $$;
