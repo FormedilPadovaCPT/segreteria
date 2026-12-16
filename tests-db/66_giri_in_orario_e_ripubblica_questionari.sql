@@ -48,9 +48,9 @@ end $$;
 do $$
 declare futuro bigint; passato bigint; n int;
 begin
-  select id into futuro from public.s_corsi where coalesce(data_fine, data_inizio) >= current_date + 1 order by id limit 1;
-  select id into passato from public.s_corsi where coalesce(data_fine, data_inizio) < current_date - 7 order by id limit 1;
-  assert futuro is not null and passato is not null, 'servono un evento futuro e uno passato';
+  -- (16/12/2026) i due eventi li crea il test: a fine anno nel database può non esserci nessun corso futuro
+  insert into public.s_corsi (titolo, tipo, stato, data_inizio) values ('Prova giro questionari (futuro)', 'corso', 'aperto', current_date + 30) returning id into futuro;
+  insert into public.s_corsi (titolo, tipo, stato, data_inizio) values ('Prova giro questionari (passato)', 'corso', 'chiuso', current_date - 30) returning id into passato;
   update public.s_corsi set quest_pubblica_esito = 'pubblicato (prova)' where quest_pubblica_esito like 'non pubblicato%';
   update public.s_corsi set quest_pubblica_esito = 'non pubblicato: HTTP 502 prova' where id in (futuro, passato);
   update public.s_corsi set iscr_pubblica_esito = 'pubblicato (prova)' where id = futuro;
