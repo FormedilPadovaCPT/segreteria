@@ -132,7 +132,7 @@ c'è da firmare il mandato di pagamento n° ${m.id} (${euro(totale)}).`;
       etichetta: `✍️ Apri il mandato n° ${m.id} e firma`,
       testo: "Si apre nell'app Segreteria: guardate il mandato e premete «Prendo visione e firmo». Da lì segnate anche i pagamenti.",
     };
-    const sotto = `Il mandato è anche in allegato. Riguarda le fatture dei tecnici approvate dal coordinatore:
+    const sotto = `Il mandato è anche in allegato. Riguarda le fatture dei tecnici, con i verbali controllati dal coordinatore e approvate dalla segreteria:
 ${fatture.map((f) => `- ${f.tecnico_nome}: fattura n° ${f.numero || '?'}${f.incarico ? ` (${MESI[f.incarico.mese - 1]} ${f.incarico.anno})` : ''} — ${euro(f.importo)}`).join('\n')}
 
 Importo totale: ${euro(totale)}.

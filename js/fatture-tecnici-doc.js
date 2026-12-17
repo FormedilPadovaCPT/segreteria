@@ -14,7 +14,7 @@
       il totale con cassa e IVA e l'avviso sul 20% RLST. Protocollo OUT.
 
    3. MANDATO DI PAGAMENTO (ex «R_RiepilogoVisiteTecnici_Pag»):
-      all'Amministrazione, con le fatture approvate dal coordinatore,
+      all'Amministrazione, con le fatture approvate dalla segreteria (verbali controllati dal coordinatore),
       per tecnico, e l'importo totale in lettere. Documento INTERNO:
       niente protocollo (regola del confine).
 
