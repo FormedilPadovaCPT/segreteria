@@ -193,7 +193,7 @@ window.AIUTO_TESTI = {
   'iz-chiudi': 'Chiude le iscrizioni: il modulo sul portale non accetta più risposte.',
   'iz-conferma': 'Conferma le iscrizioni selezionate: a ciascuno parte da sola la mail di conferma col suo codice per firmare. Le imprese con «➕ crea l\'impresa coi dati ufficiali» nascono in anagrafica, quelle già presenti si completano nei soli campi vuoti.',
   'qz-apri': 'Apre il questionario di gradimento dell\'evento, con il QR da proiettare o stampare.',
-  'co-anagrafiche': 'Scarica l\'Allegato 1 (cognome, nome e codice fiscale dei partecipanti, con dati del corso e firme di docente e responsabile) e la pagina dell\'analisi aula (azienda e mansione). Il registro non porta i codici fiscali.',
+  'co-anagrafiche': 'Scarica l\'Allegato 1 (cognome, nome e codice fiscale dei partecipanti, con dati del corso e firme di docente e responsabile) e la pagina dell\'analisi aula (azienda, ruolo e mansione; a corso svolto anche presenze e composizione dell\'aula). Il registro non porta i codici fiscali.',
   'qz-apre': 'Da quando il questionario risponde (per esempio a fine incontro). Vuoto = da subito. Codice e QR nascono comunque adesso, e si stampano.',
   'qz-apre-cambia': 'Da quando il questionario risponde. Prima di quell’ora chi inquadra il QR legge quando si apre; vuoto = risponde già adesso.',
   'qz-apre-salva': 'Salva la nuova ora di apertura e la manda al portale. Il QR stampato resta buono.',

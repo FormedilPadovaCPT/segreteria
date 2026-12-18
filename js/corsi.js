@@ -933,8 +933,10 @@ Registro lo stesso una fattura qui?`)) return;
       const { pdfAnagrafichePartecipanti, scaricaPdf } = await import('./corsi-doc.js');
       const byte = await pdfAnagrafichePartecipanti(c, giornate || [], interventi || [], iscritti || [], conf);
       scaricaPdf(byte, `${(c.data_inizio || oggiIso()).replace(/-/g, '_')}_ELEN_Formedil-Padova_allegato1-anagrafiche-e-analisi-aula_corso-${c.id}.pdf`);
-      const senza = (iscritti || []).filter((i) => !['annullato', 'sostituito'].includes(i.esito || '') && !(i.mansione || '').trim()).length;
-      toast(senza ? `Scaricato. ${senza} partecipant${senza === 1 ? 'e' : 'i'} senza mansione: nell'analisi aula esce «da indicare».` : 'Allegato 1 e analisi aula scaricati.', senza ? 'err' : 'ok');
+      /* (18/12/2026) conta chi non ha né ruolo né mansione: nel PDF esce «non indicato» */
+      const senza = (iscritti || []).filter((i) => !['annullato', 'sostituito'].includes(i.esito || '')
+        && !(i.mansione || '').trim() && !String(i.ruolo || '').replace('—', '').trim()).length;
+      toast(senza ? `Scaricato. ${senza} partecipant${senza === 1 ? 'e' : 'i'} senza ruolo né mansione: nell'analisi aula esce «non indicato».` : 'Allegato 1 e analisi aula scaricati.', 'ok');
     } catch (e) { toast(e.message, 'err'); }
     attendi(btn, false);
   });

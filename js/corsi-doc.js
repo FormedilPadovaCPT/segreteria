@@ -643,6 +643,35 @@ export async function pdfRegistro(corso, giornate, interventi, iscritti, conf, q
   return salva(doc);
 }
 
+/* ── per l'analisi aula (18/12/2026) ── */
+const ESITI_PRESENTE = ['presente', 'presente_online'];
+const SIGLE = new Set(['RSPP', 'ASPP', 'RLS', 'RLST', 'CSE', 'CSP', 'CEIV', 'SGI', 'HSE', 'DL', 'RSU', 'INL', 'ITL', 'SPISAL']);
+/* «COORDINATORE PER LA SICUREZZA» → «Coordinatore per la sicurezza», le sigle restano */
+export function etichettaRuolo(r) {
+  const s = String(r || '').trim();
+  if (!s || s === '—') return '';
+  const parole = s.split(/(\s+|\/|-)/).map((w) => {
+    const u = w.toUpperCase().replace(/\./g, '');
+    return SIGLE.has(u) ? u : w.toLocaleLowerCase('it');
+  }).join('');
+  return parole.charAt(0).toLocaleUpperCase('it') + parole.slice(1);
+}
+/* ruolo e mansione in una cella; la mansione non si ripete se dice lo stesso */
+export function ruoloMansione(p) {
+  const r = etichettaRuolo(p.ruolo);
+  const m = String(p.mansione || '').trim();
+  if (!m) return r;
+  if (!r || r === 'Altro' || r.toLowerCase() === m.toLowerCase()) return m;
+  return `${r} · ${m}`;
+}
+const PRESENZA = {
+  presente: 'presente', presente_online: 'presente online', assente: 'assente',
+  non_presentato: 'non presentato', freq_insufficiente: 'frequenza insufficiente',
+};
+export function presenzaDi(p) {
+  return { t: PRESENZA[p.esito] || '—', ok: ESITI_PRESENTE.includes(p.esito) };
+}
+
 /* il registro presenze in ordine di cognome e nome (09/12/2026, chiesto
    dall'utente): l'azienda sta sotto il nome, non apre più la riga */
 function ordinaPerNome(lista) {
@@ -697,34 +726,73 @@ export async function pdfAnagrafichePartecipanti(corso, giornate, interventi, is
     };
     y = testa(y);
     partecipanti.forEach((p, n) => {
-      if (y - RIGA < FONDO) { y = testa(ricomincia()); }
-      if (n % 2) pg.drawRectangle({ x: X0, y: y - RIGA, width: Wc, height: RIGA, color: C.zebra });
-      linea(pg, X0, y - RIGA, X1, y - RIGA, C.linea, 0.5);
-      T(pg, String(n + 1), xs[0] + col[0] / 2, y - 12.5, 7.5, F.r, C.tenue, { al: 'c' });
-      rigaDi(p).forEach(([testo, font, colore], i) => T(pg, cut(font, 8, testo || '—', col[i + 1] - 10), xs[i + 1] + 5, y - 12.5, 8, font, colore));
-      y -= RIGA;
+      /* (18/12/2026) una cella che non sta in una riga va a capo su due, a
+         corpo più piccolo, invece di finire coi puntini */
+      const celle = rigaDi(p).map(([testo, font, colore], i) => {
+        const w = col[i + 1] - 10, t = testo || '—';
+        if (font.widthOfTextAtSize(t, 8) <= w) return { r: [t], s: 8, font, colore };
+        const due = righe(t, font, 7, w);
+        return { r: due.length > 2 ? [due[0], cut(font, 7, due.slice(1).join(' '), w)] : due, s: 7, font, colore };
+      });
+      const h = celle.some((c) => c.r.length > 1) ? 26 : RIGA;
+      if (y - h < FONDO) { y = testa(ricomincia()); }
+      if (n % 2) pg.drawRectangle({ x: X0, y: y - h, width: Wc, height: h, color: C.zebra });
+      linea(pg, X0, y - h, X1, y - h, C.linea, 0.5);
+      T(pg, String(n + 1), xs[0] + col[0] / 2, y - h / 2 - 2.5, 7.5, F.r, C.tenue, { al: 'c' });
+      celle.forEach((c, i) => {
+        const y0 = c.r.length > 1 ? y - 10.5 : y - h / 2 - 2.5;
+        c.r.forEach((r, j) => T(pg, r, xs[i + 1] + 5, y0 - j * 8.5, c.s, c.font, c.colore));
+      });
+      y -= h;
     });
     if (!partecipanti.length) { T(pg, 'Nessun iscritto.', X0, y - 14, 9, F.i, C.tenue); y -= 22; }
     return y;
   };
+  /* (18/12/2026) i nomi dei docenti vanno a capo invece di tagliarsi:
+     «Battaglia Dott.ssa Donatella, De Padova Dott...» non si leggeva */
   const firme = (y, voci) => {
-    if (y - 70 < FONDO) { pg = k.pagina(); y = H - 80; }
-    y -= 30;
     const w = (Wc - 30) / 2;
-    voci.slice(0, 2).forEach(([etichetta, chi], i) => {
+    const nomi = voci.slice(0, 2).map(([, chi]) => righe(chi || '', F.b, 9.5, w).slice(0, 3));
+    const extra = (Math.max(1, ...nomi.map((r) => r.length)) - 1) * 12;
+    if (y - 70 - extra < FONDO) { pg = k.pagina(); y = H - 80; }
+    y -= 30;
+    voci.slice(0, 2).forEach(([etichetta], i) => {
       const x = X0 + i * (w + 30);
       T(pg, etichetta, x, y, 7, F.r, C.tenue);
-      T(pg, cut(F.b, 9.5, chi || '', w), x, y - 13, 9.5, F.b, C.grigio);
-      linea(pg, x, y - 40, x + w, y - 40, C.grigio, 0.7);
+      nomi[i].forEach((r, j) => T(pg, r, x, y - 13 - j * 12, 9.5, F.b, C.grigio));
+      linea(pg, x, y - 40 - extra, x + w, y - 40 - extra, C.grigio, 0.7);
     });
-    return y - 50;
+    return y - 50 - extra;
+  };
+
+  /* il riquadro «Composizione dell'aula» (18/12/2026): quanti presenti su
+     quanti iscritti e i presenti per ruolo, la prima cosa che chiede chi
+     legge (l'ITL l'ha chiesta per rendicontare il convegno del 15/12) */
+  const presenti = partecipanti.filter((p) => ESITI_PRESENTE.includes(p.esito));
+  const riepilogoAula = (y) => {
+    const conta = new Map();
+    presenti.forEach((p) => { const r = etichettaRuolo(p.ruolo) || 'ruolo non indicato'; conta.set(r, (conta.get(r) || 0) + 1); });
+    /* il ruolo che manca va in fondo, qualunque sia il suo numero */
+    const NON = 'ruolo non indicato';
+    const voci = [...conta.entries()].sort((a, b) => (a[0] === NON) - (b[0] === NON) || b[1] - a[1] || a[0].localeCompare(b[0], 'it'));
+    const testo = voci.map(([r, n]) => `${r} ${n}`).join('  ·  ');
+    const rr = righe(testo || 'nessun presente registrato', F.r, 8.5, Wc - 24);
+    const alto = 40 + rr.length * 11.5;
+    const assenti = partecipanti.length - presenti.length;
+    pg.drawRectangle({ x: X0, y: y - alto, width: Wc, height: alto, color: C.zebra, borderColor: C.linea, borderWidth: 0.6 });
+    T(pg, 'COMPOSIZIONE DELL\'AULA', X0 + 12, y - 15, 6.5, F.b, C.arancio, { sp: 1.2 });
+    T(pg, `${presenti.length} presenti su ${partecipanti.length} iscritti${assenti ? `  ·  ${assenti} non present${assenti === 1 ? 'e' : 'i'}` : ''}  ·  presenti per ruolo:`, X0 + 12, y - 28, 8.5, F.b, C.grigio);
+    rr.forEach((r, i) => T(pg, r, X0 + 12, y - 41 - i * 11.5, 8.5, F.r, C.grigio));
+    return y - alto - 14;
   };
 
   /* ── Allegato 1 ── */
+  const nPart = partecipanti.some((p) => p.esito && p.esito !== 'in_attesa')
+    ? `${partecipanti.length} iscritti · ${presenti.length} presenti` : String(partecipanti.length);
   let y = testata('ALLEGATO 1', 'Dati anagrafici dei partecipanti');
   y = griglia(k, pg, X0, Wc, y, [
     [['Ente attuatore', `${ENTE.nome} ${ENTE.sotto}`, 2], ['Codice corso', `${corso.id}${corso.codice_socrate ? ` · Socrate ${corso.codice_socrate}` : ''}`, 1]],
-    [['Sede di svolgimento', sedeTxt, 2], ['Numero partecipanti', String(partecipanti.length), 1]],
+    [['Sede di svolgimento', sedeTxt, 2], ['Numero partecipanti', nPart, 1]],
     [['Data inizio corso', dataIt(corso.data_inizio) || '—', 1], ['Data fine corso', dataIt(fine) || '—', 1], ['Durata', `${corso.durata_ore ?? '—'} ore`, 1]],
   ], { val: 9.5, verticali: true });
   y -= 18;
@@ -734,13 +802,29 @@ export async function pdfAnagrafichePartecipanti(corso, giornate, interventi, is
   firme(y, [[docenti.length > 1 ? 'I docenti' : 'Il docente', docenti.map((d) => nome(d.nominativo)).join(', ')],
     ['Il responsabile del progetto formativo', resp]]);
 
-  /* ── Analisi aula discenti ── */
+  /* ── Analisi aula discenti ──
+     (18/12/2026, chiesto dall'utente dopo il convegno ITL, corso 332) Ruolo e
+     mansione insieme: nel modulo del portale sono tutti e due facoltativi, e
+     chi ha scelto il ruolo spesso ha lasciato vuota la mansione. Se mancano
+     tutti e due si legge «non indicato» (non l'ha scritto all'iscrizione), in
+     grigio: «da indicare» in arancione sembrava un lavoro lasciato a metà.
+     A corso svolto, la colonna della presenza e un riepilogo dell'aula. */
+  const svolto = partecipanti.some((p) => p.esito && p.esito !== 'in_attesa');
   y = testata('ANALISI AULA', 'Analisi aula discenti');
-  righe('Per ogni partecipante l\'azienda e la mansione: servono a giudicare la pertinenza del corso al ruolo che ciascuno riveste (Accordo Stato-Regioni del 17/04/2025, parte IV punto 2.6).', F.i, 8, Wc)
+  righe('Per ogni partecipante l\'azienda, il ruolo e la mansione indicati all\'iscrizione: servono a giudicare la pertinenza del corso al ruolo che ciascuno riveste (Accordo Stato-Regioni del 17/04/2025, parte IV punto 2.6). «Non indicato»: il dato non è stato scritto nel modulo d\'iscrizione.', F.i, 8, Wc)
     .forEach((r, i) => T(pg, r, X0, y - i * 10, 8, F.i, C.tenue));
-  y -= 26;
-  y = tabella(y, [0.06, 0.32, 0.32, 0.30].map((p) => p * Wc), ['N°', 'Azienda partecipante', 'Cognome e nome partecipante', 'Mansione partecipante'],
-    (p) => [[p.impresa_txt || '—', F.r, C.grigio], [p.nominativo, F.b, C.grigio], [p.mansione || 'da indicare', F.r, p.mansione ? C.grigio : C.arancio]],
+  y -= 36;
+  if (svolto) y = riepilogoAula(y);
+  const colAula = svolto ? [0.06, 0.27, 0.27, 0.27, 0.13] : [0.06, 0.31, 0.31, 0.32];
+  y = tabella(y, colAula.map((p) => p * Wc),
+    ['N°', 'Azienda partecipante', 'Cognome e nome partecipante', 'Ruolo e mansione'].concat(svolto ? ['Presenza'] : []),
+    (p) => {
+      const rm = ruoloMansione(p);
+      const cella = [[p.impresa_txt || 'non indicata', p.impresa_txt ? F.r : F.i, p.impresa_txt ? C.grigio : C.tenue],
+        [p.nominativo, F.b, C.grigio], [rm || 'non indicato', rm ? F.r : F.i, rm ? C.grigio : C.tenue]];
+      if (svolto) { const pr = presenzaDi(p); cella.push([pr.t, pr.ok ? F.r : F.i, pr.ok ? C.grigio : C.tenue]); }
+      return cella;
+    },
     () => testata('ANALISI AULA · segue', 'Analisi aula discenti'));
   firme(y, [['Il responsabile del progetto formativo', resp]]);
 
