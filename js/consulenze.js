@@ -343,6 +343,15 @@ export async function apriPratica(id) {
       .eq('id', p.incarico_id).maybeSingle();
     inc = data; incErr = !!error;
   }
+  /* (19/12/2026) il rapporto di consulenza o la risposta al quesito scritti dal tecnico nel gestionale:
+     numerati per esercizio, partono dal gestionale senza protocollo in uscita */
+  let rapp = null, rappErr = false;
+  if (p.incarico_id) {
+    const { data, error } = await sb.from('consulenze_rapporti')
+      .select('id, tipo, stato, numero, esercizio, data, inviato_il, inviato_a, pdf_drive_url')
+      .eq('incarico_id', p.incarico_id).maybeSingle();
+    rapp = data; rappErr = !!error;
+  }
   const quando = (t) => t ? dataIt(String(t).slice(0, 10)) : '';
   const statoInc = !p.incarico_id ? ''
     : incErr ? `incarico n° ${p.incarico_id} — non sono riuscito a leggerne lo stato`
@@ -353,6 +362,14 @@ export async function apriPratica(id) {
     : inc.presa_visione_il ? `incarico n° ${p.incarico_id}: 👁 visto da ${esc(inc.tecnico_nome || 'il tecnico')} il ${quando(inc.presa_visione_il)}, non ancora accettato`
     : `incarico n° ${p.incarico_id}: ⏳ ${esc(inc.tecnico_nome || 'il tecnico')} non l'ha ancora aperto`;
   const campo = (l, v) => v ? `<div class="dt-doc-riga"><strong>${l}:</strong> ${esc(v)}</div>` : '';
+  const cosaRapp = rapp?.tipo === 'quesito' ? 'Risposta al quesito' : 'Rapporto di consulenza';
+  const rappHtml = !p.incarico_id ? ''
+    : rappErr ? '<p class="hint" style="margin:0 0 10px">Non sono riuscito a leggere il rapporto del gestionale: riapri la pratica.</p>'
+    : !rapp ? ''
+    : rapp.stato !== 'definitivo' ? `<p class="hint" style="margin:0 0 10px">📝 ${cosaRapp}: il tecnico lo sta scrivendo nel gestionale (bozza).</p>`
+    : `<p class="hint" style="margin:0 0 10px;background:#eef7dd;border-left:3px solid #95C22F;padding:6px 9px">📄 <strong>${cosaRapp} n. ${esc(rapp.numero + '/' + rapp.esercizio)}</strong> del ${dataIt(rapp.data)}
+        ${rapp.inviato_il ? `— inviato dal gestionale il ${quando(rapp.inviato_il)} a ${esc((rapp.inviato_a || []).join(', '))}, con l'ufficio in copia: non serve un protocollo in uscita.` : '— <strong>definitivo ma la mail non è ancora partita</strong>: il tecnico la rimanda dal gestionale.'}
+        ${rapp.pdf_drive_url ? ` <a href="${esc(rapp.pdf_drive_url)}" target="_blank" rel="noopener">Apri il PDF</a>` : ''}</p>`;
 
   apriDrawer(`Consulenza n° ${p.progressivo ?? `m${p.id}`} — ${p.ragione_sociale || ''}`, '', `
     <div class="dt-quadro-riga">
@@ -432,18 +449,18 @@ export async function apriPratica(id) {
 
     <hr style="margin:16px 0;border:0;border-top:1px solid var(--bordo)">
     ${!uscita ? `
-    <h4 style="margin:0 0 6px">Il giro del quesito</h4>
-    <p class="hint" style="margin:0 0 10px">Quesito tecnico → a chi lo scegli (di norma il coordinatore; può chiedere di girarlo a un altro tecnico); la risposta la trasmette la segreteria, <strong>protocollata in uscita</strong>, con in copia il coordinatore e chi ha risposto.
+    ${rappHtml}<h4 style="margin:0 0 6px">Il giro del quesito</h4>
+    <p class="hint" style="margin:0 0 10px">Quesito tecnico → a chi lo scegli (di norma il coordinatore; può chiedere di girarlo a un altro tecnico). <strong>A un tecnico</strong> il quesito arriva come incarico nel gestionale: risponde da lì e la risposta parte all'impresa col numero di consulenza, senza protocollo. <strong>A un altro indirizzo</strong> parte una mail, e la risposta la trasmetti tu, <strong>protocollata in uscita</strong>, con in copia il coordinatore e chi ha risposto.
       Se invece serve un sopralluogo, si passa alla corsia con autorizzazione.</p>
     ${p.stato === 'girata' && p.girata_a ? `<p class="hint" style="margin:0 0 8px">Adesso è in mano a <strong>${esc(nomeGirata(p.girata_a))}</strong>${p.girata_il ? ` dal ${dataIt(p.girata_il.slice(0, 10))}` : ''}: girandolo a un altro, la pratica passa a lui e la data riparte.</p>` : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <select id="cn-gira-a" style="max-width:320px">${destinatariQuesito().map((d) =>
         `<option value="${esc(d.email)}" ${(p.girata_a || coord?.email || '').toLowerCase() === d.email.toLowerCase() ? 'selected' : ''}>${esc(d.nome)}</option>`).join('')}<option value="__altro">Altro indirizzo…</option></select>
       <button class="btn btn-ghost" id="cn-gira">📧 Gira il quesito</button>
-      <button class="btn btn-primary" id="cn-trasmetti" ${!(p.risposta || '').trim() && true ? '' : ''}>📧 Trasmetti la risposta all'impresa</button>
+      ${rapp?.inviato_il ? '' : `<button class="btn btn-primary" id="cn-trasmetti">📧 Trasmetti la risposta all'impresa</button>`}
       <button class="btn btn-ghost" id="cn-uscita">🚧 Serve un'uscita → richiedi autorizzazione</button>
     </div>` : `
-    <h4 style="margin:0 0 6px">Autorizzazione del Direttore (uscita)</h4>
+    ${rappHtml}<h4 style="margin:0 0 6px">Autorizzazione del Direttore (uscita)</h4>
     ${['approvata', 'respinta'].includes(p.aut_stato) ? `
       <p class="hint" style="margin:0 0 10px">Autorizzazione ${p.aut_stato} da <strong>${esc(p.autorizzata_da || '?')}</strong>${p.data_autorizzazione ? ` il ${dataIt(p.data_autorizzazione)}` : ''}
         (${p.aut_modalita === 'app' ? 'dall’app' : 'giro cartaceo'}).
@@ -538,6 +555,55 @@ export async function apriPratica(id) {
     if (!email) return toast('Scegli a chi girare il quesito.', 'err');
     const precedente = p.stato === 'girata' && p.girata_a && p.girata_a.toLowerCase() !== email.toLowerCase() ? nomeGirata(p.girata_a) : null;
     const eTecnico = tecnici.some((t) => (t.email || '').toLowerCase() === email.toLowerCase());
+    /* (19/12/2026, deciso dall'utente) a un tecnico il quesito arriva come INCARICO nel gestionale:
+       risponde dalla maschera «Rispondi al quesito», la risposta prende il numero di consulenza
+       (n. N/AA-AA, niente protocollo in uscita) e parte all'impresa con l'ufficio in copia.
+       Agli altri indirizzi (FORMEDIL Italia, colleghi fuori dal gestionale) resta la mail. */
+    if (eTecnico) {
+      if (!confirm(`Il quesito diventa un incarico per ${nome} nel gestionale visite.
+Risponde dalla maschera «Rispondi al quesito»: la risposta parte all'impresa col numero di consulenza, senza protocollo in uscita, con l'ufficio in copia.
+Procedo?`)) return;
+      const btn = $('#cn-gira');
+      attendi(btn, true, 'Incarico…');
+      try {
+        const nota = precedente ? `${new Date().toLocaleDateString('it-IT')}: quesito girato a ${nome} su indicazione di ${precedente}.` : null;
+        await scrivi(sb.from('s_consulenze').update({
+          stato: 'girata', girata_a: email, girata_il: new Date().toISOString(),
+          quesito, aggiornato_da: state.email, updated_at: new Date().toISOString(),
+          ...(nota ? { note_ufficio: [p.note_ufficio, nota].filter(Boolean).join('\n') } : {}),
+        }).eq('id', p.id), 's_consulenze: riga non aggiornata');
+        p.quesito = quesito;
+        if (!p.incarico_id) {
+          const { creaIncaricoDaPratica } = await import('./incarico-tecnico.js');
+          await creaIncaricoDaPratica({ tabella: 's_consulenze', pratica: p, ...campiIncarico(p, email),
+            tipo: 'Quesito tecnico', tipologia: 'Richiesta Consulenza telefonica-informazioni',
+            testo: quesito, oggetto: 'Quesito tecnico' });
+        } else {
+          /* l'incarico c'è già: passa al nuovo tecnico, se non ha già cominciato a rispondere */
+          const [{ data: i, error: eI }, { data: r, error: eR }] = await Promise.all([
+            sb.from('incarichi').select('id, stato, tecnico_email, note_comunicazione').eq('id', p.incarico_id).maybeSingle(),
+            sb.from('consulenze_rapporti').select('id, stato').eq('incarico_id', p.incarico_id).maybeSingle(),
+          ]);
+          if (eI || eR) throw new Error('non sono riuscito a leggere l\'incarico n° ' + p.incarico_id + ': ' + (eI || eR).message);
+          if (!i) throw new Error('l\'incarico n° ' + p.incarico_id + ' non c\'è più nel gestionale');
+          if (r) throw new Error(`sull'incarico n° ${i.id} c'è già una risposta ${r.stato === 'definitivo' ? 'definitiva' : 'in bozza'} del tecnico: non si riassegna da qui`);
+          if (i.stato !== 'aperto') throw new Error(`l'incarico n° ${i.id} non è più aperto (${i.stato})`);
+          if ((i.tecnico_email || '').toLowerCase() !== email.toLowerCase()) {
+            await scrivi(sb.from('incarichi').update({
+              tecnico_email: email, tecnico_nome: nomeTecnico(email),
+              note_comunicazione: [i.note_comunicazione, `${new Date().toLocaleDateString('it-IT')}: quesito passato a ${nome} dalla segreteria (${state.email}).`].filter(Boolean).join('\n'),
+            }).eq('id', i.id), 'incarico non riassegnato');
+            toast(`Incarico n° ${i.id} passato a ${nome} nel gestionale visite.`, 'ok');
+          } else toast(`L'incarico n° ${i.id} è già di ${nome}.`, 'ok');
+        }
+      } catch (e) {
+        toast('Quesito non girato: ' + e.message, 'err');
+      } finally {
+        attendi(btn, false);
+      }
+      await render();
+      return;
+    }
     scaricaEml({
       to: email,
       cc: precedente && coord && coord.email.toLowerCase() !== email.toLowerCase() ? [coord.email] : [],
