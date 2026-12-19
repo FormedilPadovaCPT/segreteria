@@ -366,6 +366,7 @@ export async function apriPratica(id) {
   const rappHtml = !p.incarico_id ? ''
     : rappErr ? '<p class="hint" style="margin:0 0 10px">Non sono riuscito a leggere il rapporto del gestionale: riapri la pratica.</p>'
     : !rapp ? ''
+    : rapp.stato === 'storico' ? `<p class="hint" style="margin:0 0 10px;background:#f2f3f5;border-left:3px solid #565c66;padding:6px 9px">🗂️ <strong>${cosaRapp} dello storico</strong>, ricostruito nel gestionale dai documenti${rapp.inviato_il ? ` (inviato il ${quando(rapp.inviato_il)})` : ''}: non ha un numero di consulenza e non si modifica. Si legge dall'incarico nel gestionale.</p>`
     : rapp.stato === 'riaperto' ? `<p class="hint" style="margin:0 0 10px;background:#fff4e5;border-left:3px solid #e7500f;padding:6px 9px">↩️ <strong>${cosaRapp} n. ${esc(rapp.numero + '/' + rapp.esercizio)}</strong> riaperto il ${quando(rapp.riaperto_il)}${rapp.motivo_riapertura ? ': «' + esc(rapp.motivo_riapertura) + '»' : ''}. Il tecnico lo corregge nel gestionale («✏️ Correggi il rapporto»); rimandato, parte come rettifica con lo stesso numero.</p>`
     : rapp.stato !== 'definitivo' ? `<p class="hint" style="margin:0 0 10px">📝 ${cosaRapp}: il tecnico lo sta scrivendo nel gestionale (bozza).</p>`
     : `<p class="hint" style="margin:0 0 10px;background:#eef7dd;border-left:3px solid #95C22F;padding:6px 9px">📄 <strong>${cosaRapp} n. ${esc(rapp.numero + '/' + rapp.esercizio)}${(rapp.versione || 1) > 1 ? ' (rettifica, versione ' + rapp.versione + ')' : ''}</strong> del ${dataIt(rapp.data)}
@@ -605,7 +606,7 @@ Procedo?`)) return;
           ]);
           if (eI || eR) throw new Error('non sono riuscito a leggere l\'incarico n° ' + p.incarico_id + ': ' + (eI || eR).message);
           if (!i) throw new Error('l\'incarico n° ' + p.incarico_id + ' non c\'è più nel gestionale');
-          if (r) throw new Error(`sull'incarico n° ${i.id} c'è già una risposta ${r.stato === 'definitivo' ? 'definitiva' : 'in bozza'} del tecnico: non si riassegna da qui`);
+          if (r) throw new Error(`sull'incarico n° ${i.id} c'è già una risposta ${r.stato === 'definitivo' ? 'definitiva' : r.stato === 'storico' ? 'dello storico' : 'in bozza'} del tecnico: non si riassegna da qui`);
           if (i.stato !== 'aperto') throw new Error(`l'incarico n° ${i.id} non è più aperto (${i.stato})`);
           if ((i.tecnico_email || '').toLowerCase() !== email.toLowerCase()) {
             await scrivi(sb.from('incarichi').update({
