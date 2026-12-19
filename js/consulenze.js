@@ -348,7 +348,7 @@ export async function apriPratica(id) {
   let rapp = null, rappErr = false;
   if (p.incarico_id) {
     const { data, error } = await sb.from('consulenze_rapporti')
-      .select('id, tipo, stato, numero, esercizio, data, inviato_il, inviato_a, pdf_drive_url')
+      .select('id, tipo, stato, numero, esercizio, versione, data, inviato_il, inviato_a, pdf_drive_url, riaperto_il, motivo_riapertura')
       .eq('incarico_id', p.incarico_id).maybeSingle();
     rapp = data; rappErr = !!error;
   }
@@ -366,10 +366,12 @@ export async function apriPratica(id) {
   const rappHtml = !p.incarico_id ? ''
     : rappErr ? '<p class="hint" style="margin:0 0 10px">Non sono riuscito a leggere il rapporto del gestionale: riapri la pratica.</p>'
     : !rapp ? ''
+    : rapp.stato === 'riaperto' ? `<p class="hint" style="margin:0 0 10px;background:#fff4e5;border-left:3px solid #e7500f;padding:6px 9px">↩️ <strong>${cosaRapp} n. ${esc(rapp.numero + '/' + rapp.esercizio)}</strong> riaperto il ${quando(rapp.riaperto_il)}${rapp.motivo_riapertura ? ': «' + esc(rapp.motivo_riapertura) + '»' : ''}. Il tecnico lo corregge nel gestionale («✏️ Correggi il rapporto»); rimandato, parte come rettifica con lo stesso numero.</p>`
     : rapp.stato !== 'definitivo' ? `<p class="hint" style="margin:0 0 10px">📝 ${cosaRapp}: il tecnico lo sta scrivendo nel gestionale (bozza).</p>`
-    : `<p class="hint" style="margin:0 0 10px;background:#eef7dd;border-left:3px solid #95C22F;padding:6px 9px">📄 <strong>${cosaRapp} n. ${esc(rapp.numero + '/' + rapp.esercizio)}</strong> del ${dataIt(rapp.data)}
+    : `<p class="hint" style="margin:0 0 10px;background:#eef7dd;border-left:3px solid #95C22F;padding:6px 9px">📄 <strong>${cosaRapp} n. ${esc(rapp.numero + '/' + rapp.esercizio)}${(rapp.versione || 1) > 1 ? ' (rettifica, versione ' + rapp.versione + ')' : ''}</strong> del ${dataIt(rapp.data)}
         ${rapp.inviato_il ? `— inviato dal gestionale il ${quando(rapp.inviato_il)} a ${esc((rapp.inviato_a || []).join(', '))}, con l'ufficio in copia: non serve un protocollo in uscita.` : '— <strong>definitivo ma la mail non è ancora partita</strong>: il tecnico la rimanda dal gestionale.'}
-        ${rapp.pdf_drive_url ? ` <a href="${esc(rapp.pdf_drive_url)}" target="_blank" rel="noopener">Apri il PDF</a>` : ''}</p>`;
+        ${rapp.pdf_drive_url ? ` <a href="${esc(rapp.pdf_drive_url)}" target="_blank" rel="noopener">Apri il PDF</a>` : ''}
+        <br><button type="button" class="btn btn-ghost btn-sm" id="cn-rapp-riapri" data-aiuto="Riapre il rapporto definitivo perché il tecnico lo corregga: chiede il motivo, che resta interno. Il numero non cambia; rimandato dal gestionale, parte come rettifica anche a chi aveva ricevuto la versione di prima.">↩️ Riapri per correggere</button></p>`;
 
   apriDrawer(`Consulenza n° ${p.progressivo ?? `m${p.id}`} — ${p.ragione_sociale || ''}`, '', `
     <div class="dt-quadro-riga">
@@ -541,6 +543,23 @@ export async function apriPratica(id) {
   });
 
   /* ── corsia immediata: il giro del quesito ── */
+  /* (19/12/2026) la segreteria riapre il rapporto se il tecnico ha sbagliato o dimenticato qualcosa */
+  $('#cn-rapp-riapri')?.addEventListener('click', async (ev) => {
+    const motivo = prompt(`Perché riapri ${cosaRapp.toLowerCase()} n. ${rapp.numero}/${rapp.esercizio}? Che cosa va corretto?\n(Resta interno: non va nel PDF né nella mail.)`);
+    if (motivo == null) return;
+    if (motivo.trim().length < 5) { toast('Scrivi che cosa va corretto', 'warn'); return; }
+    const btn = ev.currentTarget;
+    attendi(btn, true, 'Riapro…');
+    try {
+      const { error } = await sb.rpc('consulenza_riapri', { p_id: rapp.id, p_motivo: motivo.trim() });
+      if (error) throw new Error(error.message);
+      toast('Riaperto: il tecnico lo trova negli Incarichi del gestionale. Rimandato, parte come rettifica.', 'ok');
+      chiudiDrawer();
+    } catch (e) {
+      toast('Non riaperto: ' + e.message, 'err');
+    } finally { attendi(btn, false); }
+  });
+
   $('#cn-gira')?.addEventListener('click', async () => {
     const quesito = $('#cn-quesito').value.trim() || p.quesito;
     if (!quesito) return toast('Scrivi prima il quesito.', 'err');
