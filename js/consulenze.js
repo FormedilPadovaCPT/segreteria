@@ -503,6 +503,11 @@ export async function apriPratica(id) {
     attendi(btn, false);
     if (error) return toast('Salvataggio non riuscito: ' + error.message, 'err');
     toast('Pratica aggiornata.', 'ok');
+    /* (19/12/2026) ore e tariffa seguono la pratica anche sull'incarico già creato */
+    if (uscita && p.incarico_id) {
+      const { allineaCorrispettivoIncarico } = await import('./incarico-tecnico.js');
+      await allineaCorrispettivoIncarico({ tabella: 's_consulenze', pratica: { ...p, ...agg } });
+    }
     /* tecnico cambiato con l'incarico già creato: riassegna e avvisa entrambi (08/09/2026) */
     if (uscita && p.incarico_id && agg.tecnico_assegnato) {
       const { riassegnaTecnico } = await import('./incarico-tecnico.js');

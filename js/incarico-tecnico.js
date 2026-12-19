@@ -17,6 +17,7 @@
 import { sb, state, toast, dataIt, oggiIso } from './core.js';
 import { scaricaEml, FIRMA_SEGRETERIA } from './eml.js';
 import { RUBRICA_INTERNA } from './lookups.js';
+import { corrispettivoIncarico, corrispettivoUguale } from './incarico-corrispettivo.js';
 
 /* Due campi che si somigliano e non sono la stessa cosa (le due tendine di Access):
    - `tipo`      = che cosa si chiede, lista s_tipo_richiesta («Sopralluogo urgente
@@ -80,6 +81,9 @@ export async function creaIncaricoDaPratica({ tabella, pratica, tipo, tipologia,
     referente: referente || null,
     cell_referente: cellReferente || null,
     visite_previste: visitePreviste || null,
+    /* (19/12/2026) consulenza e conferenza a corrispettivo: ore e tariffa
+       vanno sull'incarico, perché la chiusura del mese le legge da qui */
+    ...corrispettivoIncarico(tabella, pratica),
     stato: 'aperto',
     note_comunicazione: `Creato dall'app segreteria all'autorizzazione della pratica (${state.email}).`,
   });
@@ -90,6 +94,27 @@ export async function creaIncaricoDaPratica({ tabella, pratica, tipo, tipologia,
   else toast(`Incarico n° ${nuovoId} assegnato a ${tecnicoNome || tecnicoEmail} nel gestionale visite.`, 'ok');
   pratica.incarico_id = nuovoId;
   return nuovoId;
+}
+
+/* (19/12/2026) Ore o tariffa cambiate sulla pratica DOPO che l'incarico
+   c'è: l'incarico si allinea, così la chiusura del mese paga il valore
+   giusto. Se la prestazione è già registrata non la si tocca: lo si dice. */
+export async function allineaCorrispettivoIncarico({ tabella, pratica }) {
+  if (!pratica?.incarico_id) return;
+  const valori = corrispettivoIncarico(tabella, pratica);
+  const { data: inc, error } = await sb.from('incarichi').select('id, ore, corrispettivo')
+    .eq('id', pratica.incarico_id).maybeSingle();
+  if (error || !inc) {
+    toast(`Non sono riuscito a leggere l'incarico n° ${pratica.incarico_id} per allineare ore e tariffa: ${error?.message || 'non trovato'}`, 'err');
+    return;
+  }
+  if (corrispettivoUguale(inc, valori)) return;
+  const { error: errAgg } = await sb.from('incarichi').update(valori).eq('id', inc.id);
+  if (errAgg) { toast(`Ore e tariffa NON copiate sull'incarico n° ${inc.id}: ${errAgg.message}`, 'err'); return; }
+  const { data: pr, error: errPr } = await sb.from('s_prestazioni').select('id').eq('incarico_id', inc.id);
+  if (errPr) toast(`Incarico n° ${inc.id} aggiornato, ma non sono riuscito a controllare se la prestazione è già registrata: ${errPr.message}`, 'err');
+  else if (pr?.length) toast(`Incarico n° ${inc.id} aggiornato. La prestazione n° ${pr.map((x) => x.id).join(', ')} è già registrata e resta com'è: se va cambiata, da «Fatture tecnici».`, 'err');
+  else toast(`Ore e tariffa copiate sull'incarico n° ${inc.id}.`, 'ok');
 }
 
 /* ============================================================
