@@ -27,6 +27,7 @@
 //   { action:'crea_cartella', parent_id, nome }   → crea o ritrova una sottocartella
 //   { action:'agganci',  codice }                 → i file che portano il protocollo nel nome
 //   { action:'delete',   drive_file_id }          → cestino, non cancella
+//   { action:'rinomina', drive_file_id, nome }    → cambia il solo nome (21/12/2026)
 //
 // ⚠️ CHI PUO' CHIAMARLA (14/09/2026). verify_jwt=true NON basta: la chiave
 // anon e' un JWT valido e sta in chiaro nel repository pubblico, e con lei
@@ -92,6 +93,9 @@ async function rifiuto(req: Request, action: string): Promise<Response | null> {
   }
   if (action === 'delete' && !ha('is_segreteria')) {
     return nega(403, 'solo la segreteria può spostare documenti nel cestino')
+  }
+  if (action === 'rinomina' && !ha('is_segreteria')) {
+    return nega(403, 'solo la segreteria può rinominare i documenti')
   }
   return null
 }
@@ -439,6 +443,50 @@ serve(async (req) => {
       })
       if (!r.ok && r.status !== 404) throw new Error('Spostamento nel cestino fallito: ' + (await r.text()).slice(0, 300))
       return new Response(JSON.stringify({ ok: true, cestinato: true }), { headers: { 'Content-Type': 'application/json', ...CORS } })
+    }
+
+    /* (21/12/2026, chiesto dall'utente) Il nome a convenzione col codice del
+       protocollo, dato a una scansione che sta gia' nella cartella della
+       pratica: lo usa «Prepara gli allegati» della trasmissione a FORMEDIL
+       Italia. Si cambia SOLO il nome: il file resta dov'e', l'id non cambia
+       e il contenuto non si tocca. Se nella stessa cartella c'e' gia' un
+       altro file con quel nome (a maiuscole ignorate, perche' il disco del
+       vault non le distingue) ci si ferma: Drive accetterebbe due nomi
+       uguali, il PC no, e la sincronizzazione ne perderebbe uno. */
+    if (action === 'rinomina') {
+      const id = String(body.drive_file_id || '').trim()
+      const nome = String(body.nome || '').trim()
+      if (!id) throw new Error('drive_file_id mancante')
+      if (!nome || nome !== pulito(nome) || nome.length > 200) throw new Error('nome non valido: ' + nome)
+      const rf = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,name,parents,trashed`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const f = await rf.json()
+      if (f.error || !f.id || f.trashed) throw new Error('File non trovato su Drive: ' + id)
+      if (f.name === nome) {
+        return new Response(JSON.stringify({ ok: true, id, nome, gia: true }),
+          { headers: { 'Content-Type': 'application/json', ...CORS } })
+      }
+      for (const padre of (f.parents || [])) {
+        const u = 'https://www.googleapis.com/drive/v3/files?' + new URLSearchParams({
+          q: `'${padre}' in parents and trashed = false`, pageSize: '1000', fields: 'files(id,name)',
+        })
+        const rl = await fetch(u, { headers: { Authorization: `Bearer ${token}` } })
+        const dl = await rl.json()
+        if (dl.error) throw new Error('Non riesco a leggere la cartella: ' + JSON.stringify(dl.error))
+        const doppio = (dl.files || []).find((x: Record<string, string>) =>
+          x.id !== id && x.name.toLowerCase() === nome.toLowerCase())
+        if (doppio) throw new Error(`Nella cartella c'e' gia' un altro file chiamato «${doppio.name}»: non rinomino.`)
+      }
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,name`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nome }),
+      })
+      const d = await r.json()
+      if (!r.ok || d.name !== nome) throw new Error('Rinomina fallita: ' + JSON.stringify(d).slice(0, 300))
+      return new Response(JSON.stringify({ ok: true, id, nome, prima: f.name }),
+        { headers: { 'Content-Type': 'application/json', ...CORS } })
     }
 
     throw new Error('azione non riconosciuta: ' + action)
