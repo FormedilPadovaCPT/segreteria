@@ -28,9 +28,14 @@
 import { sb, codiceProtocollo } from './core.js';
 
 /* Il passaggio via base64 dentro a JSON gonfia il file di un terzo
-   e lo tiene tutto in memoria, di qua e di la'. Sopra i pochi MB
-   non regge: meglio dirlo prima che a meta' caricamento. */
-export const LIMITE_MB = 12;
+   e lo tiene tutto in memoria, di qua e di la'. Fino al 21/12/2026
+   il limite era 12 MB; da allora i file sopra SOGLIA_PEZZI_MB partono
+   a pezzi (azioni «upload_inizia» e «upload_pezzo» della funzione),
+   e il limite resta solo come tetto ragionevole per il browser. */
+export const LIMITE_MB = 100;
+export const SOGLIA_PEZZI_MB = 8;
+/* multiplo di 256 KiB, come vuole Drive; in base64 fa circa 5,3 MB per chiamata */
+export const PEZZO_BYTE = 4 * 1024 * 1024;
 
 const b64 = (byte) => {
   let s = '';
@@ -58,12 +63,39 @@ export async function caricaByte(protocollo, nome, byte, mime = 'application/pdf
     throw new Error(`Il file supera i ${LIMITE_MB} MB e non passa da qui. `
       + 'Mettilo a mano nella cartella su Drive e incolla il link nel protocollo.');
   }
+  if (byte.length > SOGLIA_PEZZI_MB * 1024 * 1024) return caricaAPezzi(protocollo, nome, byte, mime, parentId);
   return chiama({
     action: 'upload',
     codice: codiceProtocollo(protocollo),   /* entra nel NOME del file, non nella cartella */
     filename: nome, mime_type: mime, base64: b64(byte),
     ...(parentId ? { parent_id: parentId } : {}),
   });
+}
+
+/* Il caricamento a pezzi (21/12/2026): una sessione di Drive, poi un pezzo
+   per chiamata. Se Drive ne ha ricevuto meno di quanto mandato, si riparte
+   da dove dice lui; se non va avanti, ci si ferma con un errore invece di
+   girare a vuoto. La risposta finale ha la stessa forma di «upload». */
+async function caricaAPezzi(protocollo, nome, byte, mime, parentId) {
+  const totale = byte.length;
+  const inizio = await chiama({
+    action: 'upload_inizia',
+    codice: codiceProtocollo(protocollo), filename: nome, mime_type: mime, totale,
+    ...(parentId ? { parent_id: parentId } : {}),
+  });
+  let offset = 0;
+  let fermo = 0;
+  while (offset < totale) {
+    const pezzo = byte.subarray(offset, Math.min(offset + PEZZO_BYTE, totale));
+    const r = await chiama({ action: 'upload_pezzo', sessione: inizio.sessione, offset, totale, base64: b64(pezzo) });
+    if (r.finito) return { ...r, file_name: inizio.file_name, in_attesa: inizio.in_attesa, cartella: inizio.cartella };
+    const prossimo = Number(r.ricevuti) || 0;
+    if (prossimo <= offset) {
+      if (++fermo >= 3) throw new Error('Il caricamento su Drive non va avanti: riprova fra poco.');
+    } else fermo = 0;
+    offset = prossimo;
+  }
+  throw new Error('Caricamento su Drive non concluso: Drive non ha confermato il file.');
 }
 
 export async function caricaFile(protocollo, file) {

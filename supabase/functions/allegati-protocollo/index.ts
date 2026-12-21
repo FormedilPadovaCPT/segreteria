@@ -20,6 +20,8 @@
 //
 // Azioni (POST JSON):
 //   { action:'upload',   codice, filename, mime_type, base64, parent_id? }
+//   { action:'upload_inizia', codice, filename, mime_type, totale, parent_id? } → sessione (21/12/2026)
+//   { action:'upload_pezzo',  sessione, offset, totale, base64 }               → un pezzo del file
 //   { action:'download', drive_file_id }
 //   { action:'dove',     drive_file_id }
 //   { action:'sfoglia',  parent_id? , cerca? }   → naviga le cartelle
@@ -63,7 +65,7 @@ const RUOLI_PERSONALE = [
   'is_personale', 'is_segreteria', 'is_direttore', 'is_coordinatore',
   'a_is_office_or_coordinator', 'a_is_asseveratore', 'is_amministrazione',
 ]
-const AZIONI_AMMINISTRAZIONE = ['download', 'cartella', 'crea_cartella', 'upload']
+const AZIONI_AMMINISTRAZIONE = ['download', 'cartella', 'crea_cartella', 'upload', 'upload_inizia', 'upload_pezzo']
 
 /* null = chiamante ammesso; altrimenti la risposta di rifiuto */
 async function rifiuto(req: Request, action: string): Promise<Response | null> {
@@ -190,6 +192,24 @@ async function percorso(token: string, fileId: string) {
   }
 }
 
+/* Il nome del file col codice del protocollo in coda (vedi «upload»):
+   lo stesso per il caricamento in un colpo e per quello a pezzi. */
+function nomeSicuro(filename: string, codice: string): string {
+  const nudo = pulito(filename)
+  const cod = pulito(codice)
+  const sigla = /^prot_/i.test(cod) ? cod : `Prot_${cod}`
+  const punto = nudo.lastIndexOf('.')
+  return !cod || nudo.includes(cod) ? nudo
+    : punto > 0 ? `${nudo.slice(0, punto)}_${sigla}${nudo.slice(punto)}` : `${nudo}_${sigla}`
+}
+
+/* Una sessione di caricamento a pezzi è un indirizzo di Google, e solo
+   quello: la funzione non deve diventare un tramite verso altri siti. */
+const SESSIONE_RE = /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\?[^\s]*upload_id=[A-Za-z0-9_-]+/
+/* I pezzi devono essere multipli di 256 KiB (tranne l'ultimo), lo vuole Drive */
+const PEZZO_MIN = 256 * 1024
+const PEZZO_MAX = 8 * 1024 * 1024
+
 const b64ToBytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 function bytesToB64(bytes: Uint8Array): string {
   let s = ''
@@ -231,12 +251,7 @@ serve(async (req) => {
          `2555-out_2026_09_07_…`) e i file erano da rinominare a mano
          (deciso dall'utente, rianalisi R064). Gli agganci lo trovano anche
          in coda, perche' e' preceduto da «Prot». */
-      const nudo = pulito(filename)
-      const cod = pulito(codice)
-      const sigla = /^prot_/i.test(cod) ? cod : `Prot_${cod}`
-      const punto = nudo.lastIndexOf('.')
-      const safeName = !cod || nudo.includes(cod) ? nudo
-        : punto > 0 ? `${nudo.slice(0, punto)}_${sigla}${nudo.slice(punto)}` : `${nudo}_${sigla}`
+      const safeName = nomeSicuro(filename, codice)
       const fileBytes = b64ToBytes(base64)
       const boundary = '-------DocumentoProtocollo'
       const metadata = JSON.stringify({ name: safeName, parents: [folderId] })
@@ -267,6 +282,80 @@ serve(async (req) => {
         in_attesa: inAttesa,
         cartella: inAttesa ? '00_INBOX / _protocollo' : undefined,
         dimensione: fileBytes.length,
+      }), { headers: { 'Content-Type': 'application/json', ...CORS } })
+    }
+
+    /* (21/12/2026, chiesto dall'utente) CARICAMENTO A PEZZI per i file grandi.
+       «upload» manda tutto il file in un colpo, in base64 dentro a JSON: sopra
+       i 12 MB non reggeva, e il pacchetto del fascicolo di un convegno con 30
+       attestati (circa 15 MB) restava fuori da Drive. Qui si apre una sessione
+       «resumable» di Drive e il browser manda il file a pezzi di qualche MB,
+       uno per chiamata: la memoria della funzione resta piccola qualunque sia
+       il file. Nome e cartella seguono le stesse regole di «upload». */
+    if (action === 'upload_inizia') {
+      const { codice, filename, mime_type, parent_id } = body
+      const totale = Number(body.totale)
+      if (!filename) throw new Error('filename mancante')
+      if (!Number.isInteger(totale) || totale <= 0) throw new Error('dimensione del file mancante')
+      const folderId = parent_id || await zonaAttesa(token)
+      const inAttesa = !parent_id
+      const safeName = nomeSicuro(filename, codice)
+      const r = await fetch(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,webViewLink',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json; charset=UTF-8',
+            'X-Upload-Content-Type': mime_type || 'application/octet-stream',
+            'X-Upload-Content-Length': String(totale),
+          },
+          body: JSON.stringify({ name: safeName, parents: [folderId] }),
+        })
+      const sessione = r.headers.get('Location') || ''
+      if (!r.ok || !SESSIONE_RE.test(sessione)) {
+        throw new Error('Drive non ha aperto il caricamento: ' + (await r.text()).slice(0, 300))
+      }
+      return new Response(JSON.stringify({
+        ok: true, sessione, file_name: safeName, in_attesa: inAttesa,
+        cartella: inAttesa ? '00_INBOX / _protocollo' : undefined,
+      }), { headers: { 'Content-Type': 'application/json', ...CORS } })
+    }
+
+    if (action === 'upload_pezzo') {
+      const sessione = String(body.sessione || '')
+      const offset = Number(body.offset)
+      const totale = Number(body.totale)
+      if (!SESSIONE_RE.test(sessione)) throw new Error('sessione di caricamento non valida')
+      if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(totale) || totale <= 0) throw new Error('posizione del pezzo non valida')
+      if (!body.base64) throw new Error('pezzo vuoto')
+      const pezzo = b64ToBytes(String(body.base64))
+      const fine = offset + pezzo.length
+      const ultimo = fine === totale
+      if (fine > totale) throw new Error('il pezzo va oltre la fine del file')
+      if (pezzo.length > PEZZO_MAX) throw new Error('pezzo troppo grande')
+      if (!ultimo && pezzo.length % PEZZO_MIN !== 0) throw new Error('un pezzo intermedio deve essere multiplo di 256 KiB')
+      const r = await fetch(sessione, {
+        method: 'PUT',
+        headers: { 'Content-Range': `bytes ${offset}-${fine - 1}/${totale}` },
+        body: pezzo,
+      })
+      if (r.status === 308) {
+        /* Drive dice fin dove è arrivato: «Range: bytes=0-N» (assente = niente) */
+        const range = r.headers.get('Range') || ''
+        const m = range.match(/bytes=0-(\d+)/)
+        const ricevuti = m ? Number(m[1]) + 1 : 0
+        await r.body?.cancel()
+        return new Response(JSON.stringify({ ok: true, finito: false, ricevuti }),
+          { headers: { 'Content-Type': 'application/json', ...CORS } })
+      }
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok || !d.id) throw new Error('Caricamento su Drive fallito: ' + JSON.stringify(d).slice(0, 300))
+      return new Response(JSON.stringify({
+        ok: true, finito: true,
+        drive_file_id: d.id,
+        drive_url: d.webViewLink || `https://drive.google.com/file/d/${d.id}/view`,
+        dimensione: totale,
       }), { headers: { 'Content-Type': 'application/json', ...CORS } })
     }
 
