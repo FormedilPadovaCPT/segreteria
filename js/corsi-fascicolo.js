@@ -26,6 +26,13 @@
    traccia, attestati, dati in JSON e CSV, la nota, un LEGGIMI e il manifesto
    con l'impronta SHA-256 di ogni file — da tenere su Drive e da copiare sul
    server della scuola. L'impronta del pacchetto resta sul corso nel database.
+
+   (21/12/2026, chiesto dall'utente sul convegno 332) IL REGISTRO FIRMATO SU
+   CARTA ENTRA NEL FASCICOLO: è l'unico documento con tutti i partecipanti. Per
+   ogni giornata senza registro firmato nell'app si carica la scansione di
+   quello di carta («📎 Carica la scansione»): va nella cartella del corso
+   (pezzo 'registro_cartaceo') e nel pacchetto, e senza di essa il fascicolo
+   non si chiude (lo dice corso_fascicolo).
    ══════════════════════════════════════════════════════════════════════════ */
 import { sb, $, esc, dataIt, oggiIso, toast, attendi } from './core.js';
 import { risolviCartella, creaCartella, caricaByte, leggiByte, cestina } from './drive.js';
@@ -39,6 +46,12 @@ const BASE = '2_AREE/Formazione/edizioni_corsi';
 export const slug = (s, max = 40) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/g, '') || 'corso';
 export const nomeCartella = (c) => `${(c.data_inizio || oggiIso()).replace(/-/g, '_')}_Corso-${c.id}_${slug(c.titolo)}`;
+
+/* il nome della scansione: aaaa_mm_gg_REGP_Formedil-Padova_corso-<id>_registro-presenze-firmato.<est> */
+export function nomeScansione(c, g, estensione = 'pdf') {
+  const giorno = String(g.data || c.data_inizio || oggiIso()).slice(0, 10).replace(/-/g, '_');
+  return `${giorno}_REGP_Formedil-Padova_corso-${c.id}_registro-presenze-firmato.${estensione}`;
+}
 
 export async function datiFascicolo(c) {
   const { data, error } = await sb.rpc('corso_fascicolo', { p_corso: c.id });
@@ -69,8 +82,17 @@ export function sezioneFascicoloDrive(c, d) {
   const daFare = pezzi.filter((p) => p.daFare);
   const spunta = (okk, testo, dettaglio) => `<div class="dt-doc-riga" style="display:flex;gap:8px;align-items:center"><span>${okk === true ? '✅' : okk === 'parz' ? '⏳' : '—'}</span><span style="flex:1"><strong>${testo}</strong>${dettaglio ? `<br><span class="hint">${dettaglio}</span>` : ''}</span></div>`;
   const firmatoTxt = (x) => (x && x.file ? `firmato il ${dataIt(x.firmata_il)}` : '');
-  const registri = (f.giornate || []).map((g) => spunta(g.registro && g.registro.file ? true : g.in_firma ? 'parz' : (g.presenze > 0 ? 'parz' : false),
-    `Registro del ${dataIt(g.data)}`, g.registro && g.registro.file ? firmatoTxt(g.registro) + (g.firme_qr ? ` · ${g.firme_qr} firme dal QR confermate` : '') : g.in_firma ? 'in firma al docente' : g.presenze ? `${g.presenze} presenze segnate, registro non firmato nell'app (vale quello di carta)` : 'nessuna presenza e nessuna firma')).join('');
+  const registri = (f.giornate || []).map((g) => {
+    const nellApp = !!(g.registro && g.registro.file);
+    const scan = g.scansione && g.scansione.drive_id ? g.scansione : null;
+    const dett = nellApp ? firmatoTxt(g.registro) + (g.firme_qr ? ` · ${g.firme_qr} firme dal QR confermate` : '')
+      : scan ? `registro di carta in scansione: ${scan.drive_url ? `<a href="${esc(scan.drive_url)}" target="_blank" rel="noopener">${esc(scan.nome || 'apri')}</a>` : esc(scan.nome || '')} (caricata il ${dataIt(scan.depositato_il)})`
+      : g.in_firma ? 'in firma al docente'
+      : `${g.presenze ? `${g.presenze} presenze segnate, ` : ''}registro non firmato nell'app: serve la scansione di quello di carta`;
+    const puls = nellApp || f.chiuso_il ? '' : `<label class="btn btn-ghost btn-sm" style="cursor:pointer;margin-left:6px" data-aiuto="${esc((window.AIUTO_TESTI || {})['fs-scan'] || '')}">${scan ? '↻ Sostituisci la scansione' : '📎 Carica la scansione'}
+        <input type="file" class="fs-scan" data-giornata="${g.id}" accept=".pdf,application/pdf,image/jpeg,image/png" style="display:none"></label>`;
+    return spunta(nellApp || scan ? true : g.in_firma || g.presenze > 0 ? 'parz' : false, `Registro del ${dataIt(g.data)}`, dett + puls);
+  }).join('');
   const dep = f.depositati || [];
   const indice = dep.find((x) => x.pezzo === 'indice');
   return `
@@ -171,6 +193,7 @@ export function leggimi(c, info) {
     'CHE COSA CONTIENE',
     '- documenti/  i documenti firmati nell\'app (scheda formativa, progetto formativo,',
     '              accettazioni degli incarichi, registri delle giornate, verbale),',
+    '              le scansioni dei registri firmati su carta,',
     '              l\'elenco dei docenti con le firme e la traccia delle firme di presenza.',
     '- attestati/  gli attestati emessi.',
     '- dati/dati-corso.json            tutti i dati del corso nel database: iscritti,',
@@ -207,6 +230,14 @@ export async function costruisciPacchetto(c, f, ctx, avanza, generati = null) {
       const nome = p.firma.nome_file ? p.firma.nome_file.replace(/\.pdf$/i, '') + '_firmato.pdf' : `${p.pezzo}_${p.rif.replace(':', '-')}_firmato.pdf`;
       metti(`documenti/${nome}`, byte);
     } catch (e) { mancanti.push(`${p.titolo}: ${e.message}`); }
+  }
+  /* 1b. le scansioni dei registri firmati su carta (21/12/2026), lette dalla cartella del corso */
+  for (const g of f.giornate || []) {
+    const scan = g.scansione && g.scansione.drive_id ? g.scansione : null;
+    if (!scan) continue;
+    if (avanza) avanza(`registro di carta del ${dataIt(g.data)}`);
+    try { metti(`documenti/${scan.nome || nomeScansione(c, g)}`, await leggiByte(scan.drive_id)); }
+    catch (e) { mancanti.push(`registro di carta del ${dataIt(g.data)}: ${e.message}`); }
   }
   /* 2. elenco dei docenti e traccia: quelli appena depositati, o generati ora */
   const gen = generati || [];
@@ -264,6 +295,8 @@ export function scaricaZip(byte, nome) {
 
 /* la nota della cartella: la regola «nota di riepilogo per eventi con formazione» del CLAUDE.md */
 export function indiceMd(c, f, ctx, extra = []) {
+  /* il tag dell'evento, dal vocabolario del vault (21/12/2026: prima era sempre evento/corso) */
+  const TAG_EVENTO = { corso: 'evento/corso', convegno: 'evento/convegno', seminario: 'evento/seminario', conferenza_cantiere: 'evento/conferenza-cantiere' };
   const giornate = ctx.giornate || [], interventi = ctx.interventi || [], iscritti = (ctx.iscritti || []).filter((i) => !['annullato', 'sostituito'].includes(i.esito || ''));
   const docenti = [...new Set(interventi.filter((x) => ['docente', 'codocente', 'relatore'].includes(x.qualita || 'docente')).map((x) => x.nominativo).filter(Boolean))];
   const presenti = iscritti.filter((i) => ['presente', 'presente_online'].includes(i.esito));
@@ -295,7 +328,7 @@ export function indiceMd(c, f, ctx, extra = []) {
     `attestati_rilasciati: ${attestati.length}`,
     `attestati_collegati: ${q(`2_AREE/Formazione/attestati_emessi/${anno}`)}`,
     'tags:',
-    '  - evento/corso',
+    `  - ${TAG_EVENTO[c.tipo] || 'evento/corso'}`,
     '  - formazione',
     '---',
     '',
@@ -372,6 +405,29 @@ export function collegaFascicoloDrive(c, d, ricarica, ctx) {
     attendi(btn, false);
     ricarica();
   });
+  body.querySelectorAll('input.fs-scan').forEach((inp) => inp.addEventListener('change', async (ev) => {
+    const file = ev.currentTarget.files && ev.currentTarget.files[0];
+    if (!file) return;
+    const g = (f.giornate || []).find((x) => String(x.id) === ev.currentTarget.dataset.giornata);
+    if (!g) return toast('Non trovo la giornata del registro: ricarica il corso.', 'err');
+    const lab = ev.currentTarget.closest('label');
+    const testo = lab ? lab.firstChild.textContent : '';
+    if (lab) lab.firstChild.textContent = 'Carico… ';
+    try {
+      const est = (file.name.match(/\.([a-z0-9]+)$/i) || [, 'pdf'])[1].toLowerCase();
+      const byte = new Uint8Array(await file.arrayBuffer());
+      const cartella = await cartellaDelCorso(c, f);
+      const nome = nomeScansione(c, g, est);
+      const up = await caricaByte(null, nome, byte, file.type || 'application/pdf', cartella);
+      const { error } = await sb.rpc('corso_fascicolo_deposita', { p_corso: c.id, p: { pezzo: 'registro_cartaceo', rif: `giornata:${g.id}`, nome: up.file_name || nome, drive_id: up.drive_file_id, drive_url: up.drive_url, sha256: await sha256(byte) } });
+      if (error) throw new Error('caricata su Drive ma non registrata: ' + error.message);
+      const prima = g.scansione && g.scansione.drive_id;
+      if (prima && prima !== up.drive_file_id) { try { await cestina(prima); } catch { /* resta la vecchia: non è un errore del caricamento */ } }
+      toast(`Scansione del registro del ${dataIt(g.data)} nella cartella del corso.`, 'ok');
+    } catch (e) { toast('Scansione non caricata: ' + e.message, 'err'); }
+    if (lab) lab.firstChild.textContent = testo;
+    ricarica();
+  }));
   body.querySelector('#fs-pacchetto')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     attendi(btn, true, 'Preparo…');
