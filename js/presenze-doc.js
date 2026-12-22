@@ -23,7 +23,7 @@
    ============================================================ */
 
 import { apriCarta } from './segnalazioni-doc.js';
-import { dataIt, taglia, testoPdf } from './comune.js';
+import { dataIt, spezza, taglia, testoPdf } from './comune.js';
 import { pdfLib } from './cdn.js';
 import { ENTE } from './config.js';
 
@@ -41,6 +41,41 @@ export const mm2hm = (min) => {
 };
 
 const salva = async (doc) => new Uint8Array(await doc.save());
+
+/* LE NOTE SI LEGGONO INTERE (22/12/2026, chiesto dall'utente sul foglio di dicembre: «risulta
+   troncato tutto il testo delle note, quindi si capisce poco niente»). Prima ogni nota si tagliava
+   coi puntini alla larghezza della colonna. Ora va a capo quanto serve e la riga cresce in altezza.
+   Una parola più larga della colonna (un indirizzo, un codice) si spezza: non si perde niente. */
+export function righeNota(font, size, testo, larghezza) {
+  const pezzi = [];
+  for (const parola of testoPdf(testo).split(/\s+/).filter(Boolean)) {
+    let t = parola;
+    while (t.length > 1 && font.widthOfTextAtSize(t, size) > larghezza) {
+      let n = t.length - 1;
+      while (n > 1 && font.widthOfTextAtSize(t.slice(0, n), size) > larghezza) n -= 1;
+      pezzi.push(t.slice(0, n));
+      t = t.slice(n);
+    }
+    pezzi.push(t);
+  }
+  return spezza(font, size, pezzi.join(' '), larghezza, Infinity);
+}
+/* confini verticali della griglia: giorno|e1|u1|e2|u2|tot|note, uguali nel foglio del mese e nel
+   prospetto. Le colonne delle ore sono strette quanto basta, per dare spazio alle note. */
+const GRIGLIA = [SX, 136, 180, 224, 268, 312, 358, DX];
+const PASSO_NOTA = 8.6;   /* distanza fra le righe di una nota nella griglia */
+const eAssenza = (n) => /^[A-ZÀÈÌÒÙ' .]+$/.test(String(n || '').trim()) && String(n).trim().length >= 4;
+/* la nota nella cella della griglia: assenze in arancio, il resto in corsivo grigio */
+function notaGriglia(c, nota) {
+  if (!nota) return { righe: [], extra: 0 };
+  const forte = eAssenza(nota);
+  const font = forte ? c.bold : c.italic;
+  const size = forte ? 8 : 7.4;
+  const righe = righeNota(font, size, nota, DX - GRIGLIA[6] - 10);
+  return { righe, font, size, color: forte ? c.arancio : c.grigio, extra: Math.max(0, righe.length - 1) * PASSO_NOTA };
+}
+const scriviNota = (c, n) => n.righe.forEach((t, k) =>
+  c.stato.pagina.drawText(t, { x: GRIGLIA[6] + 6, y: c.stato.y - k * PASSO_NOTA, size: n.size, font: n.font, color: n.color }));
 
 /* Il PERMESSO SINDACALE (RSU o sindacale) è una RIPARTIZIONE dentro la giornata
    lavorativa, non un'ora in più o in meno (regola dell'utente, 24/09/2026): la sua
@@ -117,15 +152,18 @@ function sezioneNonUsate(c, sottotitolo, nonUsate) {
     }
     c.stato.y = yB - 27;
     for (const x of righe) {
-      c.serve(27);
+      const sotto = righeNota(c.italic, 7.4, [x.visto, x.motivo].filter(Boolean).join(' · '), DX - (SX + 116) - 4);
+      c.serve(27 + (sotto.length - 1) * 9);
       c.stato.pagina.drawText(dataIt(x.data), { x: SX + 10, y: c.stato.y, size: 8.5, font: c.font, color: c.nero });
       if (x.ore_min != null) c.stato.pagina.drawText(mm2hm(x.ore_min), { x: SX + 76, y: c.stato.y, size: 8.5, font: c.bold, color: c.nero });
       c.stato.pagina.drawText('NON USATA', { x: SX + 116, y: c.stato.y, size: 7.6, font: c.bold, color: c.arancio });
       /* orario nella colonna delle note, come nei movimenti; visto e motivo nella riga sotto */
       if (x.quando) c.stato.pagina.drawText(taglia(c.font, 7.6, x.quando, DX - (SX + 244) - 4), { x: SX + 244, y: c.stato.y, size: 7.6, font: c.font, color: c.nero });
       c.stato.y -= 12;
-      const sotto = [x.visto, x.motivo].filter(Boolean).join(' · ');
-      c.stato.pagina.drawText(taglia(c.italic, 7.4, sotto, DX - (SX + 116) - 4), { x: SX + 116, y: c.stato.y, size: 7.4, font: c.italic, color: c.grigio });
+      sotto.forEach((t, k) => {
+        if (k) { c.stato.y -= 9; c.serve(6); }
+        c.stato.pagina.drawText(t, { x: SX + 116, y: c.stato.y, size: 7.4, font: c.italic, color: c.grigio });
+      });
       c.stato.pagina.drawLine({ start: { x: SX, y: c.stato.y - 4 }, end: { x: DX, y: c.stato.y - 4 }, thickness: 0.4, color: c.grigioChiaro });
       c.stato.y -= 13.5;
     }
@@ -162,7 +200,7 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
   c.stato.y -= 8;
 
   /* colonne: confini verticali della griglia */
-  const B = [SX, 148, 194, 240, 286, 332, 380, DX];   /* giorno|e1|u1|e2|u2|tot|note */
+  const B = GRIGLIA;
   /* altezza riga (29/10/2026): griglia, totale e saldi devono stare nella pagina 1.
      (30/11/2026, scelta dell'utente: in pagina 1 solo la tabella del mese e la firma; i saldi
      vanno in testa alla pagina 2, quindi si riserva solo lo spazio della firma.)
@@ -176,7 +214,9 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
     return n;
   })();
   const riservaFondo = ALTEZZA_FIRMA;
-  const RH = Math.max(11, Math.min(13.6, (c.stato.y - 3 - 37.5 - riservaFondo - 72) / nRighe));
+  /* le note su più righe (22/12/2026) prendono la loro altezza prima di dividere il resto fra i giorni */
+  const altezzaNote = presenze.reduce((t, p) => t + notaGriglia(c, p.note).extra, 0);
+  const RH = Math.max(11, Math.min(13.6, (c.stato.y - 3 - 37.5 - riservaFondo - 72 - altezzaNote) / nRighe));
   const biancoSporco = { r: 0.965, g: 0.965, b: 0.965 };
   const rgbOf = (o) => o; /* leggibilità */
 
@@ -199,15 +239,14 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
   }
   const nGiorni = new Date(anno, mese, 0).getDate();
   const oraTxt = (t) => (t ? String(t).slice(0, 5) : '');
-  const assenza = (n) => /^[A-ZÀÈÌÒÙ' .]+$/.test(String(n || '').trim()) && String(n).trim().length >= 4;
   let totMese = 0;
   let giorniLavorati = 0;
   const contato = {};   /* un giorno si conta una volta, qualunque riga venga prima */
 
-  const rigaGriglia = (yTop) => {
-    /* verticali + fondo riga, tra yTop e yTop-RH */
-    for (const x of B) c.stato.pagina.drawLine({ start: { x, y: yTop }, end: { x, y: yTop - RH }, thickness: 0.5, color: c.grigioChiaro });
-    c.stato.pagina.drawLine({ start: { x: SX, y: yTop - RH }, end: { x: DX, y: yTop - RH }, thickness: 0.5, color: c.grigioChiaro });
+  const rigaGriglia = (yTop, h) => {
+    /* verticali + fondo riga, tra yTop e yTop-h */
+    for (const x of B) c.stato.pagina.drawLine({ start: { x, y: yTop }, end: { x, y: yTop - h }, thickness: 0.5, color: c.grigioChiaro });
+    c.stato.pagina.drawLine({ start: { x: SX, y: yTop - h }, end: { x: DX, y: yTop - h }, thickness: 0.5, color: c.grigioChiaro });
   };
 
   for (let g = 1; g <= nGiorni; g++) {
@@ -215,14 +254,16 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
     const righe = perGiorno[g] || [null];
     const festivo = dow === 0 || dow === 6;
     for (let i = 0; i < righe.length; i++) {
-      if (c.stato.y < 84) { c.nuovaPagina(); intesta(); }
       const p = righe[i];
+      const nota = notaGriglia(c, p?.note);
+      const h = RH + nota.extra;                         /* la riga cresce con la nota */
+      if (c.stato.y - nota.extra < 84) { c.nuovaPagina(); intesta(); }
       const yTop = c.stato.y + RH - 3.5;                 /* bordo alto della cella */
       if (festivo) {
-        c.stato.pagina.drawRectangle({ x: SX, y: yTop - RH, width: DX - SX, height: RH,
+        c.stato.pagina.drawRectangle({ x: SX, y: yTop - h, width: DX - SX, height: h,
           color: { type: 'RGB', red: biancoSporco.r, green: biancoSporco.g, blue: biancoSporco.b } });
       }
-      rigaGriglia(yTop);
+      rigaGriglia(yTop, h);
       if (i === 0) {
         c.stato.pagina.drawText(String(g), { x: SX + 6, y: c.stato.y, size: 8.8, font: c.bold, color: festivo ? c.grigio : c.nero });
         c.stato.pagina.drawText(`${GIORNI[dow]} ${String(g).padStart(2, '0')}/${String(mese).padStart(2, '0')}`,
@@ -240,17 +281,10 @@ export async function pdfFoglioPresenze({ dipendente, anno, mese, presenze, extr
           c.stato.pagina.drawText(mm2hm(p.tot_min), { x: B[5] + 11, y: c.stato.y, size: 8.5, font: c.bold, color: c.nero });
           totMese += p.tot_min;
         }
-        if (p.note) {
-          const nota = String(p.note);
-          if (assenza(nota)) {
-            c.stato.pagina.drawText(taglia(c.bold, 8, nota, DX - B[6] - 10), { x: B[6] + 6, y: c.stato.y, size: 8, font: c.bold, color: c.arancio });
-          } else {
-            c.stato.pagina.drawText(taglia(c.italic, 7.4, nota, DX - B[6] - 10), { x: B[6] + 6, y: c.stato.y, size: 7.4, font: c.italic, color: c.grigio });
-          }
-        }
+        scriviNota(c, nota);
         if ((p.tot_min || 0) > 0 && !eRipartizione(p) && !contato[g]) { contato[g] = true; giorniLavorati += 1; }
       }
-      c.stato.y -= RH;
+      c.stato.y -= h;
     }
   }
 
@@ -319,7 +353,12 @@ function sezioneCausali(c, titolo, sottotitolo, righeTutte, etichettaTotale, eDe
     c.stato.pagina.drawText(totC, { x: DX - 8 - c.bold.widthOfTextAtSize(totC, 9), y: yB - 10, size: 9, font: c.bold, color: c.arancio });
     c.stato.y = yB - 27;
     for (const e of righe) {
-      c.serve(15);
+      /* nota corta accanto; se non ci sta in una riga, sotto e a tutta larghezza (22/12/2026) */
+      const nota = e.note ? testoPdf(e.note).trim() : '';
+      const accanto = !!nota && c.font.widthOfTextAtSize(nota.replace(/\s+/g, ' '), 7.6) <= DX - (SX + 244) - 4;
+      const sotto = nota && !accanto ? righeNota(c.font, 7.6, nota, DX - (SX + 76) - 4) : [];
+      /* il blocco sta insieme; una nota più lunga di mezza pagina si divide fra due pagine */
+      c.serve(15 + Math.min(sotto.length * 9.4, 350));
       c.stato.pagina.drawText(dataIt(e.data), { x: SX + 10, y: c.stato.y, size: 8.5, font: c.font, color: c.nero });
       c.stato.pagina.drawText(mm2hm(e.ore_min), { x: SX + 76, y: c.stato.y, size: 8.5, font: c.bold, color: c.nero });
       let flag;
@@ -342,7 +381,12 @@ function sezioneCausali(c, titolo, sottotitolo, righeTutte, etichettaTotale, eDe
           : [e.pagato ? 'pagata' : null, e.recuperato ? `recuperata${e.recuperato_il ? ' il ' + dataIt(e.recuperato_il) : ''}` : null].filter(Boolean).join(', ');
       }
       if (flag) c.stato.pagina.drawText(flag, { x: SX + (eDettaglio ? 116 : 158), y: c.stato.y, size: 7.4, font: c.italic, color: c.grigio });
-      if (e.note) c.stato.pagina.drawText(taglia(c.font, 7.6, String(e.note), DX - (SX + 244) - 4), { x: SX + 244, y: c.stato.y, size: 7.6, font: c.font, color: c.nero });
+      if (accanto) c.stato.pagina.drawText(nota.replace(/\s+/g, ' '), { x: SX + 244, y: c.stato.y, size: 7.6, font: c.font, color: c.nero });
+      sotto.forEach((t, k) => {
+        c.stato.y -= k ? 9.4 : 10.4;
+        c.serve(6);
+        c.stato.pagina.drawText(t, { x: SX + 76, y: c.stato.y, size: 7.6, font: c.font, color: c.nero });
+      });
       c.stato.pagina.drawLine({ start: { x: SX, y: c.stato.y - 4 }, end: { x: DX, y: c.stato.y - 4 }, thickness: 0.4, color: c.grigioChiaro });
       c.stato.y -= 13.5;
     }
@@ -788,10 +832,9 @@ export async function pdfPresenzePeriodo({ dipendente, da, a, presenze, extra, n
   c.serve(40);
   c.scrivi('DETTAGLIO DELLE GIORNATE', c.bold, 11, c.nero);
   c.stato.y -= 2;
-  const B = [SX, 148, 194, 240, 286, 332, 380, DX];
+  const B = GRIGLIA;
   const intesta = () => bandaTesta(['DATA', 'ENTRATA', 'USCITA', 'ENTRATA', 'USCITA', 'TOT. ORE', 'ASSENZA / NOTE'].map((t, i) => [t, B[i]]));
   const oraTxt = (t) => (t ? String(t).slice(0, 5) : '');
-  const assenza = (n) => /^[A-ZÀÈÌÒÙ' .]+$/.test(String(n || '').trim()) && String(n).trim().length >= 4;
   intesta();
   for (const x of mesi) {
     /* banda grigia del mese con filo arancio, come le causali */
@@ -804,7 +847,8 @@ export async function pdfPresenzePeriodo({ dipendente, da, a, presenze, extra, n
     c.stato.pagina.drawText(sub, { x: DX - 8 - c.bold.widthOfTextAtSize(sub, 9), y: yB - 10, size: 9, font: c.bold, color: x.righe.length ? c.arancio : c.grigio });
     c.stato.y = yB - 27;
     for (const p of x.righe) {
-      if (c.stato.y < 84) { c.nuovaPagina(); intesta(); }
+      const nota = notaGriglia(c, p.note);
+      if (c.stato.y - nota.extra < 84) { c.nuovaPagina(); intesta(); }
       const dow = new Date(Number(p.data.slice(0, 4)), Number(p.data.slice(5, 7)) - 1, Number(p.data.slice(8, 10))).getDay();
       c.stato.pagina.drawText(`${GIORNI[dow]} ${dataIt(p.data)}`, { x: B[0] + 6, y: c.stato.y, size: 8.5, font: c.font, color: c.nero });
       const ore = [oraTxt(p.entra1), oraTxt(p.esce1), oraTxt(p.entra2), oraTxt(p.esce2)];
@@ -816,12 +860,8 @@ export async function pdfPresenzePeriodo({ dipendente, da, a, presenze, extra, n
       } else if (p.tot_min) {
         c.stato.pagina.drawText(mm2hm(p.tot_min), { x: B[5] + 11, y: c.stato.y, size: 8.5, font: c.bold, color: c.nero });
       }
-      if (p.note) {
-        const nota = String(p.note);
-        const forte = assenza(nota);
-        c.stato.pagina.drawText(taglia(forte ? c.bold : c.italic, forte ? 8 : 7.4, nota, DX - B[6] - 10),
-          { x: B[6] + 6, y: c.stato.y, size: forte ? 8 : 7.4, font: forte ? c.bold : c.italic, color: forte ? c.arancio : c.grigio });
-      }
+      scriviNota(c, nota);
+      c.stato.y -= nota.extra;
       filo();
       c.stato.y -= RH;
     }
