@@ -11,7 +11,7 @@ import {
   codiceProtocollo, protocolloEsteso, perNominativo, opzioniTendina, scrivi
 } from './core.js';
 import { PAGE_SIZE } from './config.js';
-import { agganci, caricaFile, cestina, dove, idDaLink, risolviCartella, sfoglia, LIMITE_MB } from './drive.js';
+import { agganci, caricaFile, cestina, dove, idDaLink, pochiAllaVolta, risolviCartella, sfoglia, LIMITE_MB } from './drive.js';
 import { UFFICI, MEZZI, normalizzaMezzo, vuoleTimbro, PERCHE_NIENTE_TIMBRO } from './lookups.js';
 import { CARTELLE_VAULT } from './cartelle-vault.js';
 import { collegaBarraFormato } from './testo-formato.js';
@@ -374,8 +374,10 @@ export async function apriDettaglio(id) {
 
   /* Dove sta adesso ogni documento. Si chiede a Drive dopo aver
      mostrato il pannello: e' la parte lenta, e non deve far
-     aspettare tutto il resto. */
-  $$('[data-dove]').forEach(async (el) => {
+     aspettare tutto il resto. Poche domande alla volta, e ci si ferma
+     se il pannello si chiude o passa a un altro protocollo. */
+  const interessa = (el) => el.isConnected && !$('#drawer').classList.contains('hidden');
+  pochiAllaVolta($$('[data-dove]'), async (el) => {
     try {
       const d = await dove(el.dataset.dove);
       el.textContent = d.cestinato ? '⚠️ nel cestino di Drive' : '📁 ' + (d.cartella || 'Drive');
@@ -384,7 +386,7 @@ export async function apriDettaglio(id) {
       el.textContent = 'posizione non leggibile';
       el.title = err.message;
     }
-  });
+  }, { serve: interessa });
 }
 
 /* ── i documenti si trovano da soli ─────────────────────────

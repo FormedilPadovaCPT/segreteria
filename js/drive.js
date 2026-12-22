@@ -115,6 +115,24 @@ export async function dove(driveFileId) {
   return chiama({ action: 'dove', drive_file_id: driveFileId });
 }
 
+/* Esegue `lavoro` su ogni voce, al massimo `insieme` alla volta
+   (22/12/2026). Ogni domanda a Drive passa dalla edge function, che
+   ricontrolla il ruolo sul database: un protocollo con 47 allegati ne
+   faceva partire 47 nello stesso istante e rallentava tutte le app.
+   `serve` salta le voci la cui risposta non interessa piu' a nessuno
+   (pannello chiuso, o passato a un altro protocollo). */
+export const DRIVE_INSIEME = 3;
+export async function pochiAllaVolta(voci, lavoro, { insieme = DRIVE_INSIEME, serve = () => true } = {}) {
+  const coda = [...voci];
+  const fila = async () => {
+    while (coda.length) {
+      const v = coda.shift();
+      if (serve(v)) await lavoro(v);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(insieme, coda.length) }, fila));
+}
+
 /* Sfoglia una cartella di Drive: senza `parentId` parte dalla radice
    del vault. Con `cerca` cerca per nome dappertutto, che su un archivio
    grande e' spesso piu' rapido che scendere di cartella in cartella. */
