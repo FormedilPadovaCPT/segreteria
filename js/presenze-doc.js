@@ -1406,6 +1406,8 @@ export function festivi(anno) {
     [`${anno}-04-25`, 'Liberazione'], [`${anno}-05-01`, 'Festa del lavoro'],
     [`${anno}-06-02`, 'Festa della Repubblica'], [`${anno}-06-13`, 'Sant’Antonio, patrono di Padova'],
     [`${anno}-08-15`, 'Ferragosto'], [`${anno}-11-01`, 'Ognissanti'],
+    /* festa nazionale dal 2026 (L. 8 ottobre 2025, n. 151, art. 1) */
+    ...(anno >= 2026 ? [[`${anno}-10-04`, 'San Francesco']] : []),
     [`${anno}-12-08`, 'Immacolata'], [`${anno}-12-25`, 'Natale'], [`${anno}-12-26`, 'Santo Stefano'],
   ]);
 }

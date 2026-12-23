@@ -668,6 +668,20 @@ tr.riga-ceiv{border-left:4px solid var(--ceiv);background:var(--ceiv-bg)}
 .zt-vis-spenta{cursor:default;opacity:.6}
 
 /* ── Saldi delle presenze: TESSERE IN GIORNI (variante B, scelta il 02/10/2026) ── */
+.pf h4{margin:18px 0 6px}
+.pf-due,.pf-tre{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.pf-tre{grid-template-columns:repeat(3,1fr)}
+.pf-spunta{display:flex;gap:7px;align-items:flex-start;margin:7px 0;cursor:pointer}
+.pf-spunta input{width:auto;margin:3px 0 0}
+.pf-riga{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-bottom:10px}
+.pf-riga [data-k="note"]{grid-column:1/4}
+.pf textarea{width:100%}
+.pf .tbl{min-width:0;width:100%}
+.pf .tbl input,.pf .tbl select{width:100%;min-width:0}
+.pf .tbl td:last-child{width:34%}
+.pf-esito{border:1px solid var(--bordo);padding:10px 12px;margin:14px 0}
+.pf-no{color:var(--out);margin:6px 0}
+.pf-azioni{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .sal-data{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
 .sal-data label{font-weight:600}
 .sal-data input{width:auto}

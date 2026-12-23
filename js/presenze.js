@@ -1229,7 +1229,7 @@ async function renderFerie(hostArg) {
         ${[['aperte', 'In attesa'], ['tutte', 'Tutte']].map(([v, l]) =>
           `<button class="seg-btn ${filtroFerie === v ? 'is-active' : ''}" data-val="${v}">${l}</button>`).join('')}
       </div>
-      ${state.soloDirettore ? '' : '<button class="btn btn-primary btn-sm" id="fe-nuova">+ Nuova richiesta</button>'}
+      ${state.soloDirettore ? '' : '<span style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" id="fe-piano">🗓 Piano ferie</button><button class="btn btn-primary btn-sm" id="fe-nuova">+ Nuova richiesta</button></span>'}
     </div>
     <div class="table-wrap">
       <table class="tbl">
@@ -1258,6 +1258,13 @@ async function renderFerie(hostArg) {
     if (b) { filtroFerie = b.dataset.val; renderFerie(); }
   });
   $('#fe-nuova')?.addEventListener('click', formRichiesta);
+  $('#fe-piano')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget; attendi(b, true);
+    try {
+      const { apriPianoFerie } = await import('./piano-ferie.js');
+      await apriPianoFerie({ dipendente, leggiTutte, firmaDipendente, dopo: renderFerie });
+    } catch (x) { toast(x.message, 'err'); } finally { attendi(b, false); }
+  });
   $('#fe-spettanze')?.addEventListener('click', () => formSpettanze(annoOra));
   $('#fe-busta')?.addEventListener('click', formBusta);
   /* la data si applica dopo una pausa: scrivendola a mano ogni cifra è già un «change» */
