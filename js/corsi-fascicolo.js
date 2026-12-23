@@ -403,6 +403,7 @@ export function collegaFascicoloDrive(c, d, ricarica, ctx) {
       if (primaI && primaI.drive_id && primaI.drive_id !== upI.drive_file_id) { try { await cestina(primaI.drive_id); } catch { /* resta il vecchio */ } }
       const { error } = await sb.rpc('corso_fascicolo_chiudi', { p_corso: c.id });
       if (error) throw new Error(error.message);
+      if (ctx && ctx.chiudiIscrizioni) await ctx.chiudiIscrizioni();   /* dice da sé se non riesce */
       toast(`Fascicolo chiuso${avvisoPk ? '.' : ': il pacchetto è nella cartella del corso su Drive.'}${pk.mancanti.length ? ` ⚠ ${pk.mancanti.length} documenti non entrati: li trovi nel LEGGIMI.` : ''}${avvisoPk}`, avvisoPk || pk.mancanti.length ? 'err' : 'ok');
     } catch (e) { toast('Non chiuso: ' + e.message, 'err'); }
     attendi(btn, false);

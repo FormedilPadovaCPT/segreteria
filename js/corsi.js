@@ -707,7 +707,9 @@ export async function apriCorso(id, scheda) {
   collegaQuest(c, quest, iscritti, () => apriCorso(c.id));
   collegaTest(c, test, iscritti, () => apriCorso(c.id));
   collegaPres(c, presQr, iscritti, giornate || [], () => apriCorso(c.id));
-  collegaFascicoloDrive(c, fasc, () => apriCorso(c.id), { giornate: giornate || [], interventi: interventi || [], iscritti: iscritti || [], incarichi: incarichi || [] });
+  collegaFascicoloDrive(c, fasc, () => apriCorso(c.id), { giornate: giornate || [], interventi: interventi || [], iscritti: iscritti || [], incarichi: incarichi || [],
+    /* chiuso il fascicolo il corso è chiuso: si chiude anche il modulo sul portale, come dalla tendina dello stato */
+    chiudiIscrizioni: c.iscr_codice ? () => chiudiIscrizioniSeServe(c.id) : null });
   collegaProm(c, giornate || [], () => apriCorso(c.id));
   $('#co-dati').addEventListener('click', () => formCorso(c));
   $('#co-stato').addEventListener('change', async (e) => {

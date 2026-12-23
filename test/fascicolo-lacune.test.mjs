@@ -106,6 +106,7 @@ test('il pacchetto: costruito dai dati, manifesto con le impronte, impronta regi
   assert.ok(chiudi.length > 500, 'il gestore della chiusura si trova');
   assert.equal(chiudi.split('scaricaZip(').length - 1, 1, 'alla chiusura un solo scaricamento, quello di riserva');
   assert.match(chiudi, /caricaByte\(null, pk\.nome[\s\S]*\} catch \(e\) \{\s*scaricaZip\(pk\.zip, pk\.nome\);/, 'si scarica solo se il deposito su Drive fallisce');
+  assert.match(chiudi, /corso_fascicolo_chiudi[\s\S]*ctx\.chiudiIscrizioni\(\)/, 'col fascicolo si chiudono anche le iscrizioni sul portale');
   assert.match(chiudi, /Il pacchetto NON è a posto su Drive/, 'se Drive lo rifiuta si dice');
   assert.match(fasc, /id="fs-pacchetto"/);
   assert.match(fasc, /'elenco_docenti'[\s\S]*'traccia_presenze'/, 'i due pezzi generati');
