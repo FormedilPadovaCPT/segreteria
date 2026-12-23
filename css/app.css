@@ -668,6 +668,9 @@ tr.riga-ceiv{border-left:4px solid var(--ceiv);background:var(--ceiv-bg)}
 .zt-vis-spenta{cursor:default;opacity:.6}
 
 /* ── Saldi delle presenze: TESSERE IN GIORNI (variante B, scelta il 02/10/2026) ── */
+.sal-data{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.sal-data label{font-weight:600}
+.sal-data input{width:auto}
 .sal-tessere{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:8px}
 .sal-tes{background:#fff;border:1px solid var(--bordo);padding:12px 14px;display:grid;gap:6px;align-content:start;min-width:0}
 .sal-tes h4{margin:0;font:700 10.5px/1.2 "Barlow",system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--grigio)}

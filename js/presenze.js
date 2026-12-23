@@ -30,6 +30,7 @@ import { MESI, mm2hm, eRipartizione, totaleOre, famigliaCausale, contaAttivita, 
   MONTI_SALDO, CAUSALI_SALDO, godutoPerAnno, saldoMonte, oreInMinuti, oreCentesimi,
   GIORNI_ORARIO, orarioValido, misuraOrario, testoGiorni, totaleSaldi, giorniNumero, settimaneGiorni,
   festivoDi, oreOrarioGiorno, giorniDaGenerare, causaleDaNota, incongruenzeMese, maturatoMesi, saldoAlMese,
+  saldoAData, bancaAData, mesiConclusiAl,
   riscontroBusta, scadenzeFerie, CAUSALI_ASSENZA_GIORNO, CAUSALI_NON_SU_FESTIVO,
   righeDaRecuperare, proponiRighe, saldoPrimaDellaRichiesta, fotografiaBanca, bancaRichiesta, righeTestoBanca,
   chiusuraRecupero, notaRecupero, minutiRichiesta, totaleRigaGenerata, testoSaldoRichiesta,
@@ -164,6 +165,7 @@ let dipendenti = [];
 let conf = {};
 let filtroBanca = 'aperte';
 let filtroFerie = 'aperte';
+let saldiAl = '';                            /* '' = adesso; 'aaaa-mm-gg' = saldi fermi a quella data */
 
 const hm = (t) => (t ? String(t).slice(0, 5) : '');
 const hm2min = (t) => {
@@ -1187,7 +1189,7 @@ async function renderFerie(hostArg) {
 
   /* i SALDI (02/10/2026): solo per la segreteria — il Direttore qui vede le
      richieste da autorizzare, e le tabelle delle presenze non le legge */
-  const saldi = state.soloDirettore ? '' : await riquadroSaldi(annoOra);
+  const saldi = state.soloDirettore ? '' : await riquadroSaldi(saldiAl ? Number(saldiAl.slice(0, 4)) : annoOra, saldiAl);
 
   host.innerHTML = `
     ${saldi}
@@ -1258,6 +1260,21 @@ async function renderFerie(hostArg) {
   $('#fe-nuova')?.addEventListener('click', formRichiesta);
   $('#fe-spettanze')?.addEventListener('click', () => formSpettanze(annoOra));
   $('#fe-busta')?.addEventListener('click', formBusta);
+  /* la data si applica dopo una pausa: scrivendola a mano ogni cifra è già un «change» */
+  let attesaData = null;
+  $('#fe-al')?.addEventListener('change', (e) => {
+    clearTimeout(attesaData);
+    const v = e.target.value;
+    attesaData = setTimeout(() => {
+      if (!$('#fe-al') || (v && !(soloData(v, '') >= '2009-01-01'))) return;
+      saldiAl = v; renderFerie();
+    }, 800);
+  });
+  $('#fe-al-mese')?.addEventListener('click', () => {
+    const [a, m] = oggiIso().split('-').map(Number);
+    saldiAl = new Date(Date.UTC(a, m - 1, 0)).toISOString().slice(0, 10); renderFerie();
+  });
+  $('#fe-al-oggi')?.addEventListener('click', () => { saldiAl = ''; renderFerie(); });
   host.querySelectorAll('tbody tr[data-id]').forEach((tr) =>
     tr.addEventListener('click', () => apriRichiesta(Number(tr.dataset.id))));
 }
@@ -1267,8 +1284,14 @@ async function renderFerie(hostArg) {
    quello di ferie permessi». La banca ore si calcola come nella sua scheda;
    per ferie e permessi le ore spettanti si scrivono dalla busta paga
    (s_presenze_spettanze), il goduto si conta dalle righe vere. */
-async function riquadroSaldi(anno) {
-  let spettanze; let righe; let aperte; let inArrivo; let orari; let busta;
+async function riquadroSaldi(anno, al = '') {
+  const barra = `<div class="sal-data"><label for="fe-al">Saldi al</label>
+      <input type="date" id="fe-al" value="${esc(al || oggiIso())}" min="2009-01-01">
+      <button class="btn btn-ghost btn-sm" id="fe-al-mese">Fine mese scorso</button>
+      ${al ? '<button class="btn btn-ghost btn-sm" id="fe-al-oggi">Torna a oggi</button>' : ''}
+      ${al ? `<span class="hint">Situazione al <strong>${dataIt(al)}</strong>: quello che è registrato dopo non è tolto.</span>` : ''}</div>`;
+  const quando = al ? `al ${dataIt(al)}` : 'a oggi';
+  let spettanze; let righe; let bancaTutte; let aperte; let inArrivo; let orari; let busta;
   try {
     const [r1, r3, r4, r5, r6] = await Promise.all([
       sb.from('s_presenze_spettanze').select('*').eq('dipendente', dipendente),
@@ -1286,20 +1309,25 @@ async function riquadroSaldi(anno) {
     orari = r5.data || [];
     righe = await leggiTutte(() => sb.from('s_presenze_extra').select('data, causale, ore_min')
       .eq('dipendente', dipendente).in('causale', CAUSALI_SALDO).order('id'));
+    if (al) {
+      bancaTutte = await leggiTutte(() => sb.from('s_presenze_extra').select('data, causale, ore_min, pagato, chiuso, recuperato_il')
+        .eq('dipendente', dipendente).or('causale.ilike.%suppl%,causale.ilike.%straord%,causale.ilike.%recupero%').lte('data', al).order('id'));
+      inArrivo = inArrivo.filter((r) => r.data_inizio <= al);
+    }
   } catch {
-    return '<p class="empty" style="margin-bottom:10px">⚠ Non sono riuscito a leggere i saldi: nessun numero calcolato. Riprova.</p>';
+    return barra + '<p class="empty" style="margin-bottom:10px">⚠ Non sono riuscito a leggere i saldi: nessun numero calcolato. Riprova.</p>';
   }
   /* VARIANTE B «Tessere in giorni», scelta dall'utente il 02/10/2026 fra quattro
      (proposte_grafiche/2026_10_02_saldi-presenze): una tessera per monte, il
      numero grande IN GIORNI a oggi, le ore sotto in centesimi come in busta,
      una barra goduto/disponibile, il dettaglio dei conti e la fine anno in
      fondo. Totale scuro, banca ore a parte. Il «come si calcola» si apre a richiesta. */
-  const banca = calcolaBanca(aperte);
-  const orario = orarioValido(orari, oggiIso());
+  const banca = al ? bancaAData(bancaTutte, al) : calcolaBanca(aperte);
+  const orario = orarioValido(orari, al || oggiIso());
   const misura = misuraOrario(orario);
   /* maturato a MESI CONCLUSI, come la busta: a ottobre ne sono maturati nove */
   const oggi = new Date();
-  const mesiConclusi = anno < oggi.getFullYear() ? 12 : anno > oggi.getFullYear() ? 0 : oggi.getMonth();
+  const mesiConclusi = al ? mesiConclusiAl(al) : anno < oggi.getFullYear() ? 12 : anno > oggi.getFullYear() ? 0 : oggi.getMonth();
   /* richieste approvate e non ancora registrate: il «permesso» va sulle ex festività, come in busta */
   const monteRichiesta = { ferie: 'ferie', permessi: 'ex_festivita' };
   const cent = (min) => oreCentesimi(min);
@@ -1314,7 +1342,7 @@ async function riquadroSaldi(anno) {
 
   const monti = MONTI_SALDO.map((x) => {
     const sp = spettanze.filter((y) => y.monte === x.monte);
-    const s = saldoMonte(anno, sp, godutoPerAnno(righe, x.monte));
+    const s = al ? saldoAData(sp, righe, x.monte, al) : saldoMonte(anno, sp, godutoPerAnno(righe, x.monte));
     const maturate = s.spettanza == null ? 0 : maturatoMesi(s.spettanza, mesiConclusi);   /* come la busta: 13,33 h al mese */
     const aOggi = s.spettanza == null ? null : (s.residuoIniziale ?? 0) + maturate - s.goduto;
     const attesa = inArrivo.filter((r) => monteRichiesta[r.monte] === x.monte).reduce((t, r) => t + Math.round(Number(r.ore || 0) * 60), 0);
@@ -1331,10 +1359,10 @@ async function riquadroSaldi(anno) {
         <div class="sal-fine">scrivila con «✏ Spettanze»</div></div>`;
     }
     const totBarra = s.goduto + Math.max(0, x.aOggi);
-    return `<div class="sal-tes"><h4>${esc(x.nome)} · a oggi</h4>
+    return `<div class="sal-tes"><h4>${esc(x.nome)} · ${quando}</h4>
       ${grande(x.aOggi, x.aOggi < 0 ? 'sal-neg' : '')}
       <div class="sal-ore">${cent(x.aOggi)} h</div>
-      <div class="sal-barra" title="godute ${cent(s.goduto)} h, disponibili a oggi ${cent(x.aOggi)} h">
+      <div class="sal-barra" title="godute ${cent(s.goduto)} h, disponibili ${quando} ${cent(x.aOggi)} h">
         <i class="sal-god" style="width:${pct(s.goduto, totBarra)}%"></i><i class="sal-disp" style="width:${pct(Math.max(0, x.aOggi), totBarra)}%"></i></div>
       <div class="sal-dett">
         <span>residuo 1° gennaio${s.residuoDa === 'anno-prima' ? ' (dal saldo ' + (anno - 1) + ')' : ''}</span><span class="num">${s.residuoIniziale == null ? '—' : cent(s.residuoIniziale)}</span>
@@ -1342,8 +1370,8 @@ async function riquadroSaldi(anno) {
         <span>godute <span class="sal-cau">${x.causali.map((c) => `«${esc(c)}»`).join(' + ')}</span></span><span class="num">−${cent(s.goduto)}</span>
         ${x.attesa ? `<span>approvate, da registrare</span><span class="num">−${cent(x.attesa)}</span>` : ''}
       </div>
-      <div class="sal-fine">a fine anno <b>${brevi(s.saldo)}</b></div>
-      ${x.monte === 'ferie' ? (() => {
+      <div class="sal-fine">${al ? (s.dopo ? `registrate dopo, nel ${anno}: <b>${cent(s.dopo)} h</b>` : `niente di registrato dopo, nel ${anno}`) : `a fine anno <b>${brevi(s.saldo)}</b>`}</div>
+      ${x.monte === 'ferie' && !al ? (() => {
         /* scadenze (d.lgs. 66/2003): se resta solo l'anno in corso basta la data */
         const sc = scadenzeFerie(s, anno);
         if (sc.length === 1 && sc[0].origine === anno) return `<div class="sal-scad">da godere entro il ${dataIt(sc[0].scadenza)}</div>`;
@@ -1354,33 +1382,35 @@ async function riquadroSaldi(anno) {
   const conSaldo = monti.filter((x) => x.s.spettanza != null);
   const totale = totaleSaldi(monti.map((x) => ({ nome: x.nome, saldo: x.s })), mesiConclusi);
   const colori = { ferie: 'sal-c-ferie', ex_festivita: 'sal-c-ex', rol: 'sal-c-rol' };
-  const totOggi = totale ? (totale.aOggi ?? totale.saldo) : 0;
-  const tessTot = totale && totale.nomi.length >= 2 ? `<div class="sal-tes sal-tot"><h4>Totale · a oggi</h4>
+  const totOggi = conSaldo.reduce((t, x) => t + x.aOggi, 0);   /* anche a gennaio, con zero mesi maturati */
+  const tessTot = totale && totale.nomi.length >= 2 ? `<div class="sal-tes sal-tot"><h4>Totale · ${quando}</h4>
       ${grande(totOggi)}
       <div class="sal-ore">${cent(totOggi)} h${settimaneGiorni(totOggi, orario) ? ` · ${settimaneGiorni(totOggi, orario)}` : ''}</div>
       <div class="sal-barra" title="${esc(conSaldo.map((x) => `${x.nome} ${cent(x.aOggi)} h`).join(', '))}">
         ${conSaldo.map((x) => `<i class="${colori[x.monte]}" style="width:${pct(Math.max(0, x.aOggi), conSaldo.reduce((t, y) => t + Math.max(0, y.aOggi), 0))}%"></i>`).join('')}</div>
       <div class="sal-dett">${conSaldo.map((x) => `<span><i class="sal-pall ${colori[x.monte]}"></i>${esc(x.nome)}</span><span class="num">${giorniNumero(x.aOggi, orario) ? giorniNumero(x.aOggi, orario) + ' g' : cent(x.aOggi) + ' h'}</span>`).join('')}
         ${totale.senza.length ? `<span>esclus${totale.senza.length === 1 ? 'o' : 'i'}: ${esc(totale.senza.join(', '))}</span><span class="num">manca spettanza</span>` : ''}</div>
-      <div class="sal-fine">a fine anno <b>${brevi(totale.saldo)}</b></div></div>` : '';
+      <div class="sal-fine">${al ? 'somma delle tessere accanto' : `a fine anno <b>${brevi(totale.saldo)}</b>`}</div></div>` : '';
 
-  const tessBanca = `<div class="sal-tes"><h4>Banca ore</h4>
+  const tessBanca = `<div class="sal-tes"><h4>Banca ore${al ? ` · ${quando}` : ''}</h4>
       <div class="sal-big ${banca.saldo > 0 ? 'sal-ambra' : ''}">${mm2hm(banca.saldo)}<small>ore</small></div>
       <div class="sal-ore">${giorniNumero(banca.saldo, orario) && Math.round(banca.saldo) ? `≈ ${giorniNumero(banca.saldo, orario)} giorni` : '&nbsp;'}</div>
       <div class="sal-dett">
         <span>supplementari da recuperare</span><span class="num">${mm2hm(banca.supplementari)}</span>
         <span>recuperi</span><span class="num">−${mm2hm(banca.recuperi)}</span>
-        ${banca.pagate ? `<span>supplementari da pagare</span><span class="num">${mm2hm(banca.pagate)}</span>` : ''}
+        ${banca.pagate ? `<span>supplementari ${al ? 'ancora ' : ''}da pagare</span><span class="num">${mm2hm(banca.pagate)}</span>` : ''}
       </div>
       <div class="sal-fine sal-tenue">fuori dal totale: sono ore da recuperare</div></div>`;
 
   const fonti = [...new Set(conSaldo.map((x) => x.s.fonte).filter(Boolean))];
-  return `<div class="sal-tessere">${monti.map(tessera).join('')}${tessTot}${tessBanca}</div>
+  return `${barra}<div class="sal-tessere">${monti.map(tessera).join('')}${tessTot}${tessBanca}</div>
     <div class="sal-piede">
       <details class="sal-come"><summary>Come si calcola</summary>
         <p>Saldi di ${esc(dipendente)} nel ${anno}, con i monti del riquadro «Riposi» della busta paga.
           <strong>A oggi</strong> = residuo al 1° gennaio + maturato a dodicesimi dei mesi conclusi − godute;
           <strong>a fine anno</strong> = residuo + spettanza intera − godute.
+          Senza una data scelta si tolgono anche le assenze già registrate fino al 31 dicembre; con «Saldi al» si contano solo quelle fino a quel giorno,
+          e i mesi maturati sono quelli finiti (un fine mese si confronta con la busta di quel mese).
           Le ore sono in <strong>centesimi</strong>, come sul cedolino.
           ${misura ? `I giorni si contano sul suo orario (${GIORNI_ORARIO.filter((g) => Number(orario[`${g}_min`]) > 0).map((g) => `${g} ${mm2hm(Number(orario[`${g}_min`]))}`).join(', ')}): un giorno vale in media ${mm2hm(misura.media)} h.` : ''}
           Le spettanze si scrivono dalla busta paga: l'app non le ricava dal contratto. Il goduto si conta dalle righe registrate qui, che possono

@@ -260,6 +260,8 @@ window.AIUTO_TESTI = {
   'ct-pdf': 'Scarica i contatori del periodo in PDF: ore per attività e le giornate di ognuna.',
   'fe-busta': 'Copia dal cedolino il goduto e il residuo di ferie ed ex festività: l’app li confronta con le sue righe del mese.',
   'bu-salva': 'Salva le cifre della busta e mostra subito se l’app è in pari o in quale monte c’è una differenza.',
+  'fe-al-mese': 'Porta i saldi all\'ultimo giorno del mese scorso, per confrontarli con la busta o col prospetto dell\'Amministrazione. Non cambia nessun dato.',
+  'fe-al-oggi': 'Torna ai saldi di adesso.',
   'fe-spettanze': 'Scrivi le ore di ferie e permessi spettanti nell\'anno, dalla busta paga: servono a calcolare il saldo.',
   'sp-salva': 'Salva le spettanze dell\'anno: il saldo si ricalcola subito nella scheda Ferie e permessi.',
   'ct-nuovo': 'Registra le ore di una riunione, formazione o progetto: sono già dentro le ore lavorate e non si sommano.',

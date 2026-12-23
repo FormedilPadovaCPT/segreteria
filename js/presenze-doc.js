@@ -1541,6 +1541,45 @@ export function saldoAlMese(spettanze, righe, monte, anno, mese) {
     residuo: (s.residuoIniziale ?? 0) + maturatoMesi(s.spettanza, mese) - goduto };
 }
 
+/* I SALDI A UNA DATA (23/12/2026, chiesto dalla segreteria per confrontarli col
+   prospetto dell'Amministrazione «residui al 30 novembre»). */
+
+/* mesi maturati alla data: quello in corso conta solo se la data è il suo ultimo giorno */
+export function mesiConclusiAl(iso) {
+  const [a, m, g] = String(iso).split('-').map(Number);
+  return g === new Date(Date.UTC(a, m, 0)).getUTCDate() ? m : m - 1;
+}
+
+/* spettanze = righe di UN monte. «goduto» si ferma alla data; «dopo» sono le ore
+   già registrate nello stesso anno dopo la data, che qui non si tolgono */
+export function saldoAData(spettanze, righe, monte, iso) {
+  const anno = Number(String(iso).slice(0, 4));
+  const s = saldoMonte(anno, spettanze, godutoPerAnno(righe, monte));
+  const goduto = godutoPerAnno((righe || []).filter((r) => String(r.data) <= iso), monte)[anno] || 0;
+  const maturato = maturatoMesi(s.spettanza, mesiConclusiAl(iso));
+  return { ...s, goduto, dopo: s.goduto - goduto, maturato,
+    saldo: s.spettanza == null ? null : (s.residuoIniziale ?? 0) + maturato - goduto };
+}
+
+/* la banca ore com'era alla data: una partita chiusa era ancora aperta se il recupero
+   (recuperato_il) è venuto dopo. Le chiuse senza data non si possono collocare: fuori dal
+   conto. Le ore da pagare sono solo quelle ancora aperte adesso: la data del pagamento non c'è. */
+export function bancaAData(righe, iso) {
+  const r = { supplementari: 0, recuperi: 0, pagate: 0, saldo: 0 };
+  for (const e of righe || []) {
+    if (String(e.data) > iso) continue;
+    const c = String(e.causale || '').toLowerCase();
+    const min = e.ore_min || 0;
+    const aperta = !e.chiuso || (!!e.recuperato_il && String(e.recuperato_il) > iso);
+    if (/suppl|straord/.test(c)) {
+      if (e.pagato) { if (!e.chiuso) r.pagate += min; }
+      else if (aperta) r.supplementari += min;
+    } else if (/recupero/.test(c) && aperta) r.recuperi += min;
+  }
+  r.saldo = r.supplementari - r.recuperi;
+  return r;
+}
+
 /* RISCONTRO con la busta: per ogni mese scritto dalla busta (goduto «A.C.» e,
    se c'è, «RESIDUO TOT.») le stesse cifre secondo l'app e la differenza.
    busta = righe s_presenze_busta di un dipendente; spettanze e righe come sopra. */
