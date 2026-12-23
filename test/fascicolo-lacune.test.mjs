@@ -101,8 +101,12 @@ test('il pacchetto: costruito dai dati, manifesto con le impronte, impronta regi
   assert.match(fasc, /metti\('MANIFESTO-sha256\.txt'/, 'il manifesto');
   assert.match(fasc, /for \(const x of file\) righe\.push\(`\$\{await sha256\(x\.byte\)\}  \$\{x\.nome\}`\);/, 'formato di sha256sum: impronta, due spazi, nome');
   assert.match(fasc, /pezzo: 'pacchetto', rif: '', nome: up\.file_name \|\| pk\.nome, drive_id: up\.drive_file_id, drive_url: up\.drive_url, sha256: pk\.sha256/, 'l\'impronta del pacchetto va al database');
-  assert.match(fasc, /scaricaZip\(pk\.zip, pk\.nome\);/, 'alla chiusura il pacchetto si scarica anche, per il server della scuola');
-  assert.match(fasc, /Il pacchetto NON è su Drive/, 'se Drive lo rifiuta si dice');
+  /* 23/12/2026, chiesto dall'utente: alla chiusura il pacchetto non si scarica più, tranne se Drive non lo prende */
+  const chiudi = fasc.slice(fasc.indexOf("querySelector('#fs-chiudi')"), fasc.indexOf('input.fs-scan'));
+  assert.ok(chiudi.length > 500, 'il gestore della chiusura si trova');
+  assert.equal(chiudi.split('scaricaZip(').length - 1, 1, 'alla chiusura un solo scaricamento, quello di riserva');
+  assert.match(chiudi, /caricaByte\(null, pk\.nome[\s\S]*\} catch \(e\) \{\s*scaricaZip\(pk\.zip, pk\.nome\);/, 'si scarica solo se il deposito su Drive fallisce');
+  assert.match(chiudi, /Il pacchetto NON è a posto su Drive/, 'se Drive lo rifiuta si dice');
   assert.match(fasc, /id="fs-pacchetto"/);
   assert.match(fasc, /'elenco_docenti'[\s\S]*'traccia_presenze'/, 'i due pezzi generati');
   assert.match(fasc, /await cestina\(prima\.drive_id\)/, 'il vecchio generato va nel cestino, non resta doppio');

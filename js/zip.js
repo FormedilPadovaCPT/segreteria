@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════════════════
    UN FILE .ZIP SENZA LIBRERIE                                   (14/10/2026)
    Per il pacchetto del corso (corsi-fascicolo.js): tutto il fascicolo in un
-   file solo, da tenere su Drive e da copiare sul server della scuola.
+   file solo, da tenere su Drive.
    Metodo «stored» (nessuna compressione): i PDF sono già compressi, e un
    archivio senza compressione si apre con qualunque programma, oggi e fra
    dieci anni. Nomi in UTF-8 (bit 11), CRC-32 di ogni file. Funzioni pure:

@@ -24,8 +24,8 @@
    del Ministero n. 43) e la TRACCIA DELLE FIRME DI PRESENZA dal QR. E nasce il
    PACCHETTO DEL CORSO: un file .zip con tutto — documenti firmati, elenco,
    traccia, attestati, dati in JSON e CSV, la nota, un LEGGIMI e il manifesto
-   con l'impronta SHA-256 di ogni file — da tenere su Drive e da copiare sul
-   server della scuola. L'impronta del pacchetto resta sul corso nel database.
+   con l'impronta SHA-256 di ogni file — da tenere su Drive.
+   L'impronta del pacchetto resta sul corso nel database.
 
    (21/12/2026, chiesto dall'utente sul convegno 332) IL REGISTRO FIRMATO SU
    CARTA ENTRA NEL FASCICOLO: è l'unico documento con tutti i partecipanti. Per
@@ -113,7 +113,7 @@ export function sezioneFascicoloDrive(c, d) {
       <button class="btn btn-ghost btn-sm" id="fs-pacchetto">📦 Scarica il pacchetto</button>
       ${f.chiuso_il ? '<button class="btn btn-ghost btn-sm" id="fs-riapri">↩ Riapri il fascicolo</button>' : ''}
     </div>
-    ${f.pacchetto && f.pacchetto.sha256 ? `<p class="hint" style="margin:6px 0 0">📦 Pacchetto depositato il ${dataIt(f.pacchetto.il)} · impronta <code>${esc(String(f.pacchetto.sha256).slice(0, 16))}…</code> — la copia sul server della scuola deve avere la stessa.</p>` : ''}`;
+    ${f.pacchetto && f.pacchetto.sha256 ? `<p class="hint" style="margin:6px 0 0">📦 Pacchetto depositato il ${dataIt(f.pacchetto.il)} · impronta <code>${esc(String(f.pacchetto.sha256).slice(0, 16))}…</code> — una copia del pacchetto è buona se ha la stessa.</p>` : ''}`;
 }
 
 async function cartellaDelCorso(c, f) {
@@ -370,7 +370,7 @@ export function collegaFascicoloDrive(c, d, ricarica, ctx) {
   });
   body.querySelector('#fs-chiudi')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
-    if (!confirm('Chiudo il fascicolo del corso? Deposito i firmati che mancano, l\'elenco dei docenti e la traccia delle firme, preparo il pacchetto (lo scarichi anche tu, per il server della scuola), scrivo la nota _indice.md e il corso passa a «chiuso». Si può riaprire.')) return;
+    if (!confirm('Chiudo il fascicolo del corso? Deposito i firmati che mancano, l\'elenco dei docenti e la traccia delle firme, preparo il pacchetto e lo metto nella cartella su Drive, scrivo la nota _indice.md e il corso passa a «chiuso». Si può riaprire.')) return;
     attendi(btn, true, 'Chiudo…');
     try {
       await deposita(c, f, (t) => { btn.textContent = `Deposito… ${t}`; });
@@ -380,9 +380,9 @@ export function collegaFascicoloDrive(c, d, ricarica, ctx) {
       const { data: f2, error: e2 } = await sb.rpc('corso_fascicolo', { p_corso: c.id });
       if (e2) throw new Error(e2.message);
       const chiuso = { ...f2, chiuso_il: new Date().toISOString() };
-      /* il pacchetto: costruito, scaricato per il server della scuola, depositato su Drive */
+      /* il pacchetto: costruito e depositato su Drive. Dal 23/12/2026 (chiesto dall'utente) non si
+         scarica più sul PC alla chiusura: solo se Drive non lo prende, per non perderlo. */
       const pk = await costruisciPacchetto(c, chiuso, ctx, (t) => { btn.textContent = `Pacchetto… ${t}`; }, generati);
-      scaricaZip(pk.zip, pk.nome);
       let avvisoPk = '';
       try {
         const up = await caricaByte(null, pk.nome, pk.zip, 'application/zip', f2.cartella.drive_id);
@@ -390,7 +390,10 @@ export function collegaFascicoloDrive(c, d, ricarica, ctx) {
         const { error } = await sb.rpc('corso_fascicolo_deposita', { p_corso: c.id, p: { pezzo: 'pacchetto', rif: '', nome: up.file_name || pk.nome, drive_id: up.drive_file_id, drive_url: up.drive_url, sha256: pk.sha256 } });
         if (error) throw new Error('caricato ma non registrato: ' + error.message);
         if (prima && prima.drive_id && prima.drive_id !== up.drive_file_id) { try { await cestina(prima.drive_id); } catch { /* resta il vecchio */ } }
-      } catch (e) { avvisoPk = ` Il pacchetto NON è su Drive (${e.message}): l'hai scaricato, copialo tu nella cartella e sul server della scuola.`; }
+      } catch (e) {
+        scaricaZip(pk.zip, pk.nome);
+        avvisoPk = ` Il pacchetto NON è a posto su Drive (${e.message}): te l'ho scaricato, copialo tu nella cartella del corso.`;
+      }
       /* la nota della cartella, con l'impronta del pacchetto (quella dentro lo zip non può averla) */
       const md = indiceMd(c, chiuso, ctx, [`- Pacchetto: ${pk.nome} · ${pk.file} file · impronta SHA-256 ${pk.sha256}${avvisoPk ? ' (non depositato su Drive)' : ''}`]);
       const upI = await caricaByte(null, '_indice.md', new TextEncoder().encode(md), 'text/markdown', f2.cartella.drive_id);
@@ -400,7 +403,7 @@ export function collegaFascicoloDrive(c, d, ricarica, ctx) {
       if (primaI && primaI.drive_id && primaI.drive_id !== upI.drive_file_id) { try { await cestina(primaI.drive_id); } catch { /* resta il vecchio */ } }
       const { error } = await sb.rpc('corso_fascicolo_chiudi', { p_corso: c.id });
       if (error) throw new Error(error.message);
-      toast(`Fascicolo chiuso e depositato su Drive; il pacchetto è scaricato.${pk.mancanti.length ? ` ⚠ ${pk.mancanti.length} documenti non entrati: li trovi nel LEGGIMI.` : ''}${avvisoPk}`, avvisoPk || pk.mancanti.length ? 'err' : 'ok');
+      toast(`Fascicolo chiuso${avvisoPk ? '.' : ': il pacchetto è nella cartella del corso su Drive.'}${pk.mancanti.length ? ` ⚠ ${pk.mancanti.length} documenti non entrati: li trovi nel LEGGIMI.` : ''}${avvisoPk}`, avvisoPk || pk.mancanti.length ? 'err' : 'ok');
     } catch (e) { toast('Non chiuso: ' + e.message, 'err'); }
     attendi(btn, false);
     ricarica();
